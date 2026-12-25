@@ -665,6 +665,12 @@ test('[AC-48] [AC-34] 60-day compliance archive deadline schedules on RELEASE_FI
     assert.equal(heldReadiness.deadlineState, 'SCHEDULED');
     assert.equal(heldReadiness.archiveReadinessDigest, null);
     assert.ok(heldReadiness.blockers.some((blocker: string) => /holds/i.test(blocker)));
+    // T135 AC2: the Partner's early lock meets the same hold as the scheduled one. Neither freezes anything.
+    const { version: heldVersion } = await db.engagement.findUniqueOrThrow({ where: { id: engagementId } });
+    await assert.rejects(applyLifecycleCommand(engagementId, partnerId, { command: 'LOCK_ARCHIVE', expectedVersion: heldVersion, idempotencyKey: randomUUID(),
+      reason: 'The Partner tries to lock while the hold is active' }), /hold/i);
+    assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: engagementId } })).state, 'COMPLIANCE_COUNTDOWN');
+    assert.equal((await db.recordsArchive.findUniqueOrThrow({ where: { id: archiveId } })).status, 'REVIEWED');
 
     // 3b. The real scheduler path sees the same non-throwing deferral. It must NOT mark the deadline
     // COMPLETED or write ARCHIVED_READ_ONLY; it supersedes the deferred attempt (CANCELLED) without a

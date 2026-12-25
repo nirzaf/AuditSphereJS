@@ -126,8 +126,8 @@ function isoDateOnly(d: Date): string {
 }
 
 function actorEpochString(actor: StaffSessionActor): string {
-  const n = BigInt(actor.generation || 1);
-  return (n > 0n ? n : 1n).toString();
+  // The page compares this with its own session. A person who was never signed out everywhere has 0.
+  return BigInt(actor.generation || 0).toString();
 }
 
 async function authorizeScheduleEngagement(

@@ -230,6 +230,28 @@ describe('Reviewed new mapping version workflow', () => {
     expect(c.stale()).toBe(false);
     f.destroy();
   });
+  it('shows one page of 20,000 accounts and keeps staged work and focus over the pages', () => {
+    const page = (number: number) => ({ ...editor, sourceAccountCount: 20000, filteredCount: 20000, page: number,
+      accounts: Array.from({ length: 25 }, (_, i) => ({ ...editor.accounts[1], accountCode: String((number - 1) * 25 + i + 1000).padStart(6, '0') })) });
+    const { f, c, http } = open(page(1)), host = f.nativeElement as HTMLElement;
+    document.body.append(host);
+    const rows = () => host.querySelectorAll('tbody tr').length;
+    expect(rows()).toBeGreaterThan(0);
+    expect(rows()).toBeLessThanOrEqual(50);
+    const work = { ...staged, accountCode: '001000' };
+    c.changes.set(structuredClone([work]));
+    const next = [...host.querySelectorAll('button')].find(button => /next/i.test(button.textContent!))!;
+    next.focus();
+    next.click();
+    TestBed.tick();
+    http.expectOne(root + '/editor?page=2&search=').flush(page(2));
+    TestBed.tick();
+    expect(host.textContent).toContain('001025');
+    expect(rows()).toBeLessThanOrEqual(50);
+    expect(c.changes()).toEqual([work]);
+    expect(document.activeElement?.id).toBe('accounts-heading');
+    f.destroy();
+  });
   it('recovers a lost accepted response after reload with a changed base by receipt identity only', async () => {
     const first = open(),
       requestId = await prepare(first.c, first.http);

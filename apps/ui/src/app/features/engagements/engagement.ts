@@ -90,7 +90,6 @@ export class EngagementDetail {
     { path: 'tb-intake', label: 'Trial balance intake' },
     { path: 'general-ledger', label: 'General ledger' },
     { path: 'analysis/new', label: 'Prepare analytical review', requiresFinancialAudit: true, requiresAccountingPreparation: true },
-    { path: 'reconciliation/new', label: 'Prepare reconciliation', requiresAccountingPreparation: true },
     { path: 'specialists/new', label: 'Prepare specialist schedule', requiresAccountingPreparation: true },
     { path: 'pbc', label: 'PBC requests' },
     { path: 'pbc/drafts', label: 'Unsent PBC drafts' },

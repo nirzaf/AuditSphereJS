@@ -80,6 +80,23 @@ async function authorizePeriodScope(
   }
 }
 
+/** What this person may do with the period now, and what was done before. The commands decide again. */
+export async function periodLifecycle(tx: Prisma.TransactionClient, actor: StaffSessionActor, clientId: string, period: { id: string; status: string }) {
+  const may = async (partner: boolean) => {
+    try { await authorizePeriodScope(tx, actor, clientId, partner); return true; }
+    catch (error) { if (error instanceof UiError && error.getStatus() === 403) return false; throw error; }
+  };
+  const partner = await may(true), manages = partner || await may(false);
+  const events = await tx.clientReportingPeriodEvent.findMany({ where: { firmId: actor.firmId, clientId, periodId: period.id },
+    orderBy: [{ toRevision: 'desc' }], take: 50, select: { id: true, action: true, reason: true, occurredAt: true, actorUserId: true } });
+  const people = new Map((await tx.user.findMany({ where: { id: { in: events.map(event => event.actorUserId) } }, select: { id: true, displayName: true } }))
+    .map(user => [user.id, user.displayName]));
+  return {
+    canActivate: manages && period.status === 'DRAFT', canClose: partner && period.status === 'ACTIVE', canReopen: partner && period.status === 'CLOSED',
+    events: events.map(({ actorUserId, occurredAt, ...event }) => ({ ...event, occurredAt: occurredAt.toISOString(), by: people.get(actorUserId) ?? 'Staff member' })),
+  };
+}
+
 function formatEventReceipt(ev: {
   id: string;
   periodId: string;

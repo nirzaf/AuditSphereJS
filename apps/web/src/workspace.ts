@@ -289,6 +289,8 @@ export class Workspace implements OnDestroy {
     const batch = this.batch(); const engagementId = this.engagementId();
     if (!fsli || !batch || !engagementId || this.pendingLeaseRows()[row.id]) return;
     const importId = batch.id; const epoch = this.leaseEpoch; const url = this.rowLeaseUrl(engagementId, importId, row.id);
+    // The check disables the list, and a disabled list loses the keyboard focus. It goes back to the same row afterwards.
+    const held = document.activeElement;
     this.pendingLeaseRows.update(value => ({ ...value, [row.id]: true }));
     try {
       let result: z.output<typeof editLeaseResultSchema>;
@@ -321,6 +323,7 @@ export class Workspace implements OnDestroy {
       this.message.set(error instanceof Error ? error.message : 'Could not check row editing status.');
     } finally {
       this.pendingLeaseRows.update(value => { const next = { ...value }; delete next[row.id]; return next; });
+      requestAnimationFrame(() => { if (document.activeElement === document.body && held instanceof HTMLSelectElement && held.isConnected && held.getAttribute('aria-label') === 'FSLI for ' + row.code) held.focus(); });
     }
   }
   private async renewEditLeases() {

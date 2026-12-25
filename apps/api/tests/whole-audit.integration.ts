@@ -79,18 +79,40 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
     return (await ok(await senior.post(`${e}/${path}/${action}`, form))).value;
   };
   const accept = async (url: string, evidenceReference: string) => send(manager, url, { revision: (await read(manager, url)).revision, evidenceReference, reviewed: true });
-  const balances = ['PeriodCode,Entity,AccountCode,AccountName,NetClosingBalance,Currency,MappingCode',
-    ...[2025, 2026].flatMap((year, i) => accounts.map(row => `${year},HQ,${row[0]},${row[1]},${row[5 + i]},QAR,`))];
-  await intake('tb-intake', 'TB 2026.csv', balances, 'import', await intake('tb-intake', 'TB 2026.csv', balances, 'preview'));
-  await server.validatePendingPeriods();
-  const { periods } = await intake('tb-intake', 'TB 2026.csv', balances, 'reconcile');
-  for (const { datasetId } of periods) await accept(`datasets/${datasetId}/source/acceptance`, 'Client trial balance of 10 January 2027');
-  const { datasetId } = periods.at(-1);
+  const trialBalance = async (name: string, years: number[], wrong = 0) => {
+    const amount = (code: string, value: number) => value + (code === '5000' ? wrong : code === '6000' ? -wrong : 0);
+    const balances = ['PeriodCode,Entity,AccountCode,AccountName,NetClosingBalance,Currency,MappingCode',
+      ...years.flatMap(year => accounts.map(row => `${year},HQ,${row[0]},${row[1]},${year === 2026 ? amount(row[0], row[6]) : row[5]},QAR,`))];
+    await intake('tb-intake', name, balances, 'import', await intake('tb-intake', name, balances, 'preview'));
+    await server.validatePendingPeriods();
+    const { periods } = await intake('tb-intake', name, balances, 'reconcile');
+    for (const { datasetId } of periods) await accept(`datasets/${datasetId}/source/acceptance`, 'Client trial balance of 10 January 2027');
+    return periods as { datasetId: string }[];
+  };
+  await trialBalance('TB 2026.csv', [2025, 2026], 1500);
+  // A comparison made on the first trial balance is out of date as soon as the client sends a corrected one.
+  const { periods: comparable } = await read(senior, `${e}/analytical-preparation`), earlier = comparable.find((row: { id: string }) => row.id !== periodId).id;
+  const comparison = { requestId: randomUUID(), reviewBasis: (await read(senior, `${e}/analytical-preparation/state?periodId=${periodId}&comparisonPeriodId=${earlier}`)).reviewBasis,
+    fields: { periodId, comparisonPeriodId: earlier, area: 'EXPENSES', measure: 'Operating expenses', currentAmount: '113500', priorAmount: '90000', budgetAmount: '', denominatorBasis: 'Absolute prior balance',
+      formulaVersion: 'v1', explanation: 'More staff than last year', seasonalityExplanation: '' }, reason: 'Expected growth was 10 percent', evidenceReference: 'WP-AR-1' };
+  const { value: { evidenceId } } = await send(senior, `${e}/analytical-preparation`, { ...comparison, reviewed: true });
+  const analysis = () => read(senior, `accounting/evidence/ANALYTICAL/${evidenceId}`);
+  assert.equal((await analysis()).inputsCurrent, true);
+  const periods = await trialBalance('TB 2026 corrected.csv', [2026]);
+  const outdated = await analysis();
+  assert.equal(outdated.inputsCurrent, false);
+  assert.match(outdated.blockers.join(' '), /differs from the current client generation/);
+  const { datasetId } = periods.at(-1)!;
+  // The manager activates the period, so the whole audit runs on an active period.
+  const periodPath = `accounting/periods/${periodId}`, lifecycle = async (who: Person) => (await read(who, periodPath)).lifecycle;
+  assert.deepEqual(await lifecycle(manager), { canActivate: true, canClose: false, canReopen: false, events: [] });
+  await send(manager, `${client}/periods/${periodId}/activate`, { expectedRevision: (await read(manager, periodPath)).revision, reason: 'The trial balance is accepted.', requestKey: randomUUID() });
+  assert.equal((await lifecycle(manager)).canClose, false);
   await send(senior, `${client}/charts`, { latestVersion: '0', sourceScope: 'HQ', effectiveFrom: '2025-01-01', reviewed: true });
   const { items: [chart] } = await read(manager, `${client}/charts`);
   // The accounts come from the trial balance. The numbering tells their type, and the balances agree with it.
   const taken = await read(senior, `${client}/charts/${chart.id}/suggested-accounts`);
-  assert.deepEqual(taken, { trialBalances: 2, accounts: accounts.map(([accountCode, accountName, accountType]) => ({ accountCode, accountName, accountType, sure: true })) });
+  assert.deepEqual(taken, { trialBalances: 3, accounts: accounts.map(([accountCode, accountName, accountType]) => ({ accountCode, accountName, accountType, sure: true })) });
   await send(senior, `${client}/charts/${chart.id}/accounts`, { version: String(chart.version), reviewed: true, accounts: accounts.map(([accountCode, accountName, accountType]) => ({
     stableIdentity: accountCode, accountCode, accountName, accountType, normalBalance: ['ASSET', 'EXPENSE'].includes(accountType) ? 'DEBIT' : 'CREDIT', isPosting: true, parentStableIdentity: null })) });
   assert.deepEqual((await read(senior, `${client}/charts/${chart.id}/suggested-accounts`)).accounts, []);
@@ -142,10 +164,28 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
       const path = `${e}/workprogram/procedures/${procedureCode}`;
       await send(senior, `${path}/submit`, { expected: { procedureId: id, revision: 0 }, workPerformed: `Work on ${procedureCode} performed and documented.`,
         evidenceReferences: [`WP-${procedureCode}`], conclusion: 'No exception was found.' });
+    }
+    // The manager's list names exactly the submitted papers, page by page, with the count of the database. Nobody waits for their own review.
+    const waiting: { procedureCode: string; revision: number }[] = [];
+    let page = 1, totalCount = 0;
+    do {
+      const list = await read(manager, `work/procedure-reviews?page=${page++}`);
+      totalCount = list.totalCount;
+      waiting.push(...list.items);
+    } while ((page - 1) * 25 < totalCount);
+    const [{ submitted }] = await db.$queryRaw<[{ submitted: number }]>`SELECT count(*)::int AS submitted FROM (SELECT DISTINCT ON ("procedureId") status
+      FROM "AuditWorkprogramProcedureEvent" WHERE "engagementId" = ${engagementId}::uuid ORDER BY "procedureId", revision DESC) latest WHERE status = 'SUBMITTED'`;
+    assert.deepEqual([totalCount, waiting.length, new Set(waiting.map(row => row.procedureCode)).size], [submitted, submitted, submitted]);
+    assert.ok(due.every((row: { procedureCode: string }) => waiting.some(item => item.procedureCode === row.procedureCode && item.revision === 1)));
+    assert.equal((await read(senior, 'work/procedure-reviews')).totalCount, 0);
+    assert.equal((await read(finance, 'work/procedure-reviews')).totalCount, 0);
+    for (const { id, procedureCode } of due) {
+      const path = `${e}/workprogram/procedures/${procedureCode}`;
       await send(manager, `${path}/review`, { expected: { procedureId: id, revision: 1 }, decision: 'ACCEPT', rationale: 'Read with the evidence. Agreed.' });
     }
   };
   await work('PLANNING_APPROVAL');
+  assert.equal((await read(manager, 'work/procedure-reviews')).totalCount, 0);
   await planning(manager, 'ASSESS_RISK', { riskId }, { assessRisk: { riskId, accountCode: '4000', likelihood: 2, magnitude: 3, fraud: false, criticalEstimate: false, rationale: 'High volume near the year end' } });
   const procedureId = (await read(senior, `${e}/workprogram`)).procedures.find((p: { duePhase: string }) => p.duePhase === 'FIELDWORK_SUBMISSION' && /revenue/i.test(JSON.stringify(p))).id;
   await planning(manager, 'LINK_PROCEDURE_RISK', { procedureId, riskId }, { linkProcedureRisk: { procedureId, riskId, expectedRiskId: null } });
@@ -162,10 +202,25 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
     idempotencyKey: randomUUID(), reason: 'The plan answers the risks', reviewed: true });
 
   // The statements: adjustments, cash flow, equity, layout, the reviewed version and its files.
-  const plans = `datasets/${datasetId}/adjustment-plans`;
-  const draftPlan = { requestId: randomUUID(), action: 'CREATE', reviewBasis: (await read(senior, plans)).reviewBasis, reason: 'No adjustment is needed', evidenceReference: 'WP-ADJ', journals: [] };
+  const plans = `datasets/${datasetId}/adjustment-plans`, drafts = `datasets/${datasetId}/journal-drafts`;
+  // One correction: a cost of 1,000 belongs to operating expenses. A second one stays a draft and must not reach the statements.
+  const proposal = async (journalNumber: string, amount: string, accountCode = '6000') => ({ requestId: randomUUID(), reviewBasis: (await read(senior, drafts)).reviewBasis, journalNumber,
+    purpose: 'REPORTING_ADJUSTMENT', origin: 'AUDIT_PROPOSED', reason: 'Transport of goods sold to staff', evidenceReference: 'WP-ADJ', reviewed: true,
+    lines: [{ accountCode, debit: amount, credit: '0' }, { accountCode: '5000', debit: '0', credit: amount }] });
+  const propose = async (journalNumber: string, amount: string) => (await send(senior, drafts, await proposal(journalNumber, amount))).value.journalId as string;
+  // Only accounts of the client's own trial balance can be adjusted.
+  assert.equal((await senior.post(drafts, await proposal('AJ-0', '5', '9100'))).status, 400);
+  const journalId = await propose('AJ-1', '1000'), journal = `accounting/journals/${journalId}`;
+  await propose('AJ-2', '777');
+  const step = async (who: Person, action: string) => send(who, `${journal}/actions`, { requestId: randomUUID(), action, reviewBasis: (await read(who, `${journal}/workspace`)).reviewBasis, reason: 'Read and agreed',
+    evidenceReference: 'WP-ADJ', reversalNumber: '', lines: [], reviewed: true });
+  await step(senior, 'SUBMIT');
+  await step(manager, 'POST');
+  await send(manager, `${journal}/source-reflection`, { requestId: randomUUID(), reviewBasis: (await read(manager, `${journal}/workspace`)).reviewBasis, state: 'NOT_REFLECTED', evidence: 'Not in the trial balance', reviewed: true });
+  const draftPlan = { requestId: randomUUID(), action: 'CREATE', reviewBasis: (await read(senior, plans)).reviewBasis, reason: 'Include the correction', evidenceReference: 'WP-ADJ',
+    journals: [{ journalId, revision: (await read(senior, `${journal}/workspace`)).revision }] };
   const { planId } = (await send(senior, plans, { ...draftPlan, reviewed: true })).value, plan = `accounting/adjustment-plans/${planId}`;
-  await send(senior, `${plan}/finalization`, { ...draftPlan, requestId: randomUUID(), action: 'FINALIZE', reviewBasis: (await read(senior, plan)).reviewBasis, reviewed: true });
+  await send(senior, `${plan}/finalization`, { ...draftPlan, journals: [], requestId: randomUUID(), action: 'FINALIZE', reviewBasis: (await read(senior, plan)).reviewBasis, reviewed: true });
   const sources = await read(senior, `${e}/specialist-preparation/source-lines?periodId=${periodId}&mappingVersionId=${mappingId}`);
   const from = (journal: string, account: string) => {
     const line = sources.lines.find((item: { journal: string; accountCode: string }) => item.journal === journal && item.accountCode === account);
@@ -185,6 +240,17 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
       disclosures: [{ code: 'N1', response: 'Basis of preparation: IFRS', notApplicable: false }] } })).value;
   await server.calculatePendingPackages();
   const { packageId } = await read(senior, `${e}/financial-package-builds/${buildId}`), pkg = `accounting/packages/${packageId}`;
+  // Every statement line is the accepted trial balance plus the posted correction. The draft correction is nowhere.
+  const expected = new Map<string, number>(), sections = new Map<string, number>();
+  for (const [code, , , line, section, , balance] of accounts) {
+    const amount = balance + (code === '6000' ? 1000 : code === '5000' ? -1000 : 0);
+    expected.set(line, (expected.get(line) ?? 0) + amount);
+    sections.set(section, (sections.get(section) ?? 0) + amount);
+  }
+  const { statementTotals } = await read(senior, pkg);
+  assert.deepEqual(statementTotals.map((row: { section: string; amount: string }) => [row.section, Number(row.amount)]), [...sections].sort(([a], [b]) => a.localeCompare(b)));
+  const { lines: stated } = await db.financialPackage.findUniqueOrThrow({ where: { id: packageId }, select: { lines: true } });
+  assert.deepEqual((stated as { destinationCode: string; amount: string }[]).map(row => [row.destinationCode, Number(row.amount)] as const).sort(([a], [b]) => a.localeCompare(b)), [...expected].sort(([a], [b]) => a.localeCompare(b)));
   // The layout comes ready made from the lines that the accounts are mapped to.
   const { lines } = await read(senior, `${client}/statement-layouts/standard`);
   const layout = (await send(senior, `${client}/statement-layouts/drafts`, { requestId: randomUUID(), layoutVersionId: null, expectedLayoutHash: null, reviewed: true,
@@ -438,6 +504,33 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
       await page.getByText(/Accepted by Mia Manager/).waitFor(); }
     await send(manager, `${e}/workprogram/procedures/${sampledCode}/review`, acceptWork);
 
+    // The links of a statement line stay inside this engagement and keep the line.
+    { const { page } = desk.senior;
+      for (const [link, target] of [['Analytical review for REVENUE', 'analysis/new'], ['Fieldwork for REVENUE', 'audit-fieldwork']] as const) {
+        await visit(page, `app/${e}/statements`);
+        await page.getByRole('link', { name: link }).click();
+        await page.waitForURL(new RegExp(`/ui/app/${e}/${target}\\?.*line=REVENUE`));
+        await page.getByRole('heading', { level: 1 }).first().waitFor();
+      } }
+
+    // Nobody edits the ledger under a sample. Other source data can only come as a new import with its own entries.
+    await assert.rejects(db.clientLedgerLine.updateMany({ where: { accountCode: '1000' }, data: { functionalAmount: '1' } }));
+    await assert.rejects(db.clientLedgerLine.deleteMany({ where: { accountCode: '1000' } }));
+
+    // A finding names the exact version of the working paper behind it.
+    const { value: { findingId } } = await send(senior, `${e}/audit-plan/findings`, { findingType: 'Payment control', impactDescription: 'One payment was booked with a wrong amount.', monetaryAmount: '1000' });
+    { const { page } = desk.senior;
+      await visit(page, `app/findings/${findingId}`);
+      await page.getByText('No working paper is named yet.').waitFor();
+      await page.getByLabel('Working paper', { exact: true }).selectOption(sampledCode);
+      await page.getByRole('button', { name: 'Add working paper' }).click();
+      const { revision } = await db.auditWorkprogramProcedureEvent.findFirstOrThrow({ where: { procedureId }, orderBy: { revision: 'desc' } });
+      await page.getByText(new RegExp(`^${sampledCode} .*, version ${revision}, added by Sam Senior`)).waitFor();
+      await failure(await senior.post(`findings/${findingId}/papers`, { procedureCode: sampledCode, revision: revision + 1, reviewed: true }), 409, 'revision.stale');
+      await failure(await finance.get(`findings/${findingId}/papers`), 403, 'scope.denied');
+      await assert.rejects(db.auditFindingPaper.updateMany({ data: { revision: 1 } }));
+      assert.deepEqual((await db.auditFindingPaper.findMany()).map(row => [row.findingId, row.procedureId, row.revision, row.linkedBy]), [[findingId, procedureId, revision, senior.id]]); }
+
     // Fieldwork goes to the manager, then to the Partner.
     await work('FIELDWORK_SUBMISSION');
     const { expectedPlanDigest, expectedVersion } = (await read(senior, `${e}/audit-plan`)).fieldwork.submission;
@@ -446,14 +539,15 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
     await send(manager, `${e}/completion/srm`, { recommendations: 'The work supports an unmodified opinion.' });
     // The memorandum collects the facts of the audit by itself, each with the page of its evidence.
     const { partnerClearanceBasis, memorandum } = await read(partner, `${e}/completion`), part = (key: string) => memorandum.sections.find((row: { key: string }) => row.key === key);
-    assert.deepEqual([memorandum.version, memorandum.recommendations, part('MATERIALITY').lines[0], part('ADJUSTMENTS').lines], [1, 'The work supports an unmodified opinion.', { label: 'Overall', detail: '3800 QAR' }, []]);
+    assert.deepEqual([memorandum.version, memorandum.recommendations, part('MATERIALITY').lines[0], part('ADJUSTMENTS').lines], [1, 'The work supports an unmodified opinion.', { label: 'Overall', detail: '3800 QAR' }, [
+      { label: 'AJ-1 Transport of goods sold to staff', detail: '1000 QAR, posted' }, { label: 'AJ-2 Transport of goods sold to staff', detail: '777 QAR, draft' }]]);
     assert.deepEqual([part('SAMPLES').path, part('SAMPLES').lines], ['audit-fieldwork/samples', [{ label: `${sampledCode}, account 1000`, detail: '1 exceptions, known 1000 QAR, projected 1000 QAR, tolerable 2850 QAR' }]]);
     // A new adjustment makes it out of date.
     const { memorandumSummary } = await import('../../../packages/server/dist/modules/fieldwork/memorandum-summary.js');
     const { sourceDigest, materialityAssessmentId } = await db.summaryReviewMemorandum.findFirstOrThrow({ where: { engagementId } }), auditFile = { firmId: senior.actor.firmId, clientId, engagementId };
     assert.equal((await db.$transaction(tx => memorandumSummary(tx, auditFile, materialityAssessmentId))).sourceDigest, sourceDigest);
     await assert.rejects(db.$transaction(async tx => {
-      await tx.adjustmentJournal.create({ data: { ...auditFile, reference: 'AJ-1', memo: 'Payment corrected', createdBy: senior.id } });
+      await tx.adjustmentJournal.create({ data: { ...auditFile, reference: 'AJ-3', memo: 'Payment corrected', createdBy: senior.id } });
       const changed = await memorandumSummary(tx, auditFile, materialityAssessmentId);
       throw new Error(changed.sourceDigest === sourceDigest ? 'unchanged' : 'out of date');
     }), /out of date/);
@@ -669,6 +763,7 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
     inPaper('samples', /1000,CREDIT,MONETARY_UNIT,2,J6,.*true,109000,"The bank statement shows 109,000\.",WP-BANK-2,Sam Senior/);
     inPaper('sample-reviews', /ACCEPTED,The difference is below the tolerable amount and is recorded\.,Mia Manager/);
     inPaper('evidence-documents', /bank december clean\.pdf,03_Fieldwork & Testing,1,[a-f0-9]{64}/);
+    inPaper('findings', new RegExp(`RAISED,Payment control,One payment was booked with a wrong amount\\.,1000,OPEN,,,${sampledCode} version \\d+,Sam Senior`));
     inPaper('trial-balances', /HQ,1000,Cash at bank,55000,QAR/);
     inPaper('audit-trail', /Pat Partner,AUDIT_DELIVERABLE_RELEASED/);
     assert.ok(archived.has('client-bundle/4-correspondence.docx'));
@@ -678,7 +773,29 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
     const closed = await read(senior, `${e}/progress`);
     assert.deepEqual([closed.canonicalStage, closed.gateOpen, closed.gates], ['ARCHIVED_READ_ONLY', false, []]);
     assert.deepEqual(await ok(await contact.get('/bundles')), { bundles: [] });
-    // The readiness panel tells the manager that commercial evidence is for other roles, and the senior sees tasks instead of the stage decision.
-    assert.deepEqual(Object.values(desk).flatMap(place => place.problems).filter(problem => !/\/(onboarding-readiness|workflow) answered 403$/.test(problem)), []);
+    // The Partner closes the period on its page, reopens it, closes it again and opens the next year from it.
+    { const { page } = desk.partner;
+      await visit(page, `app/${periodPath}`);
+      for (const [button, done] of [['Close period', 'The period is closed.'], ['Reopen period', 'The period is active again.'], ['Close period', 'The period is closed.']] as const) {
+        await page.getByLabel('Reason (at least 10 characters)').fill(`${button}: the audit file is complete.`);
+        await page.getByRole('button', { name: button }).click();
+        await page.getByText(done, { exact: true }).waitFor();
+      }
+      await page.getByRole('list', { name: 'Status history' }).getByText(/Activated by Mia Manager/).waitFor();
+      // The statements stay readable for a closed period.
+      assert.equal((await read(partner, `${e}/statements/workspace?section=split`)).lines.length > 0, true);
+      await page.getByRole('link', { name: 'Roll forward' }).click();
+      await page.getByLabel('Client').selectOption(clientId);
+      await page.getByLabel('Closed prior period').selectOption(periodId);
+      for (const [label, value] of [['New period code', '2027'], ['Start date', '2027-01-01'], ['End date', '2027-12-31'], ['Prior closing amount', '55000'], ['Current opening amount', '55000'],] as const) await page.getByLabel(label).fill(value);
+      await page.getByLabel('Closing evidence file').setInputFiles({ name: 'signed statements 2026.pdf', mimeType: 'application/pdf', buffer: Buffer.from('signed statements') });
+      await page.getByRole('button', { name: 'Preview roll-forward' }).click();
+      await page.getByRole('checkbox', { name: /I reviewed this exact preview/ }).check();
+      await page.getByRole('button', { name: 'Create draft period' }).click();
+      await page.getByRole('heading', { name: 'Verified command receipt' }).waitFor();
+      const next = await db.clientReportingPeriod.findFirstOrThrow({ where: { clientId, periodCode: '2027' } });
+      assert.deepEqual([next.status, next.priorPeriodId], ['DRAFT', periodId]); }
+    // The readiness panel tells the manager that commercial evidence is for other roles. The senior sees tasks instead of the stage decision, and no client messages.
+    assert.deepEqual(Object.values(desk).flatMap(place => place.problems).filter(problem => !/\/(onboarding-readiness|workflow|communications) answered 403$/.test(problem)), []);
   } finally { await scanner?.close(); await browser.close(); }
 }));

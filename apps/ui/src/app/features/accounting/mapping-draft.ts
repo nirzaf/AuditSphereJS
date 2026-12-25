@@ -8,6 +8,8 @@ import {
   inject,
   signal,
   untracked,
+  afterRenderEffect,
+  viewChild,
 } from '@angular/core';
 import { applyEach, disabled, form, FormField, maxLength, required } from '@angular/forms/signals';
 import { MatButtonModule } from '@angular/material/button';
@@ -411,11 +413,21 @@ export class MappingDraft implements NavigationProtected {
     this.search.set(this.filterModel().search);
     this.clearReview();
   }
+  private readonly accountsHeading = viewChild<ElementRef<HTMLElement>>('accountsHeading');
+  private readonly movedTo = signal(0);
+  /** The page is drawn anew after a page change, so the button that was used is gone. */
+  private readonly keepFocus = afterRenderEffect(() => {
+    const heading = this.accountsHeading();
+    if (!heading || !this.movedTo() || this.editor.data()?.page !== this.movedTo()) return;
+    this.movedTo.set(0);
+    heading.nativeElement.focus();
+  });
   changePage(delta: number) {
     const p = this.editor.data();
     if (!p || this.busy() || this.uncertain() || this.active().accountCode) return;
     const next = p.page + delta;
     if (next < 1 || (next - 1) * 25 >= p.filteredCount) return;
+    this.movedTo.set(next);
     this.page.set(next);
     this.clearReview();
   }

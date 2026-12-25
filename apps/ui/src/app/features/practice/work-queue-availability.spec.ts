@@ -33,6 +33,7 @@ describe('work availability and session fencing', () => {
     const { http, fixture } = start();
     http.expectOne('/api/ui/workspace-availability').flush({ ...availability('not_enabled', 'not_enabled'), nativeTasks: 'available' });
     TestBed.tick();
+    http.expectOne('/api/ui/work/procedure-reviews?page=1').flush({ page: 1, pageSize: 25, totalCount: 0, items: [] });
     // The page shows the person's own tasks at once.
     http.expectOne('/api/ui/work/tasks?view=MY_TASKS&pageSize=50').flush({ view: 'MY_TASKS', tasks: [], hasMore: false, nextCursor: null, summary: null });
     TestBed.tick();

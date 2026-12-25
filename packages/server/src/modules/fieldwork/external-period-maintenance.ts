@@ -9,6 +9,7 @@ import { requireStaffSession } from '../../platform/staff-session-lock.js';
 import { readableUiScope } from '../../platform/ui-scope.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { periodRecordScope } from './period-evidence.js';
+import { periodMaintenanceState } from './accounting-period-maintenance.js';
 import { nativeReadiness } from './native-period-readiness.js';
 
 type Tx = Prisma.TransactionClient;
@@ -133,7 +134,7 @@ async function externalReadiness(tx: Tx, actor: Actor, clientId: string, periodI
     detail: 'An accounting review and Partner approval on a visible current package precede its renewed management approval.' });
   if (period.priorPeriod) blockers.push({ code: 'external-period.prior-period-present', detail: 'Prior-period and rollforward controls were not assessed.' });
   blockers.push({ code: 'period.additional-checks-unavailable',
-    detail: 'Complete reconciliation coverage, package eligibility, risk and other close controls were not assessed. Closing and reopening are unavailable.' });
+    detail: 'Complete reconciliation coverage, package eligibility, risk and other close controls were not assessed here. A Partner closes and reopens a period on the page of the period.' });
   return { profiles, period, view: {
     nativeExternalPeriodMaintenanceReadOnly: true, readinessAssessmentAvailable: false,
     clientId, periodId, periodCode: period.periodCode, periodStatus: 'DRAFT' as const, revision: String(period.revision),
@@ -173,6 +174,11 @@ async function readExternalRollForwardState(tx: Tx, actor: Actor, clientId: stri
 }
 
 export async function externalDraftRollForwardState(actor: Actor, clientId: string, query: unknown) {
+  // A draft period keeps its read-only answer for the overview of drafts. Everything else is the state of a maintenance action.
+  const target = z.object({ action: z.string(), periodId: z.uuid().optional() }).safeParse(query);
+  if (target.success && (target.data.action === 'APPROVE_RESTATEMENT' || target.data.periodId && await db.clientReportingPeriod.findFirst({
+    where: { id: target.data.periodId, clientId, firmId: actor.firmId, status: { not: 'DRAFT' } }, select: { id: true } })))
+    return periodMaintenanceState(actor, clientId, query);
   const parsed = maintenanceQuery.safeParse(query);
   if (!parsed.success) throw new UiError(400, 'request.invalid');
   return current(tx => readExternalRollForwardState(tx, actor, clientId, parsed.data.periodId));

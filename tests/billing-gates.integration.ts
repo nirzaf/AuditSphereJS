@@ -68,31 +68,64 @@ test('the dual-key gate closes all key combinations and billing milestones round
 
       // T063 AC2 — acceptance evidence that drifts from the presented revision cannot clear.
       // The issued letter itself is immutable, so the drift case runs on a sibling engagement.
-      const driftEngagementId = randomUUID();
-      await db.engagement.create({ data: { id: driftEngagementId, firmId, clientId, name: 'Gate drift engagement' } });
-      await db.membership.createMany({ data: [
-        { userId, firmId, clientId, engagementId: driftEngagementId, role: 'APPROVER' },
-        { userId: partnerId, firmId, clientId, engagementId: driftEngagementId, role: 'APPROVER' },
-      ] });
-      const driftProposal = asRecord(await createProposal(userId, driftEngagementId, { idempotencyKey: key(), service: 'External statutory audit', periodStart: '2025-01-01', periodEnd: '2025-12-31', totalAmount: '120000.01' }));
-      const driftLifecycle = async (command: string) => {
-        const engagement = await db.engagement.findUniqueOrThrow({ where: { id: driftEngagementId }, select: { version: true } });
-        return applyLifecycleCommand(driftEngagementId, partnerId, { command, expectedVersion: engagement.version, idempotencyKey: key() });
+      const sibling = async (name: string) => {
+        const driftEngagementId = randomUUID();
+        await db.engagement.create({ data: { id: driftEngagementId, firmId, clientId, name } });
+        await db.membership.createMany({ data: [
+          { userId, firmId, clientId, engagementId: driftEngagementId, role: 'APPROVER' },
+          { userId: partnerId, firmId, clientId, engagementId: driftEngagementId, role: 'APPROVER' },
+        ] });
+        const driftProposal = asRecord(await createProposal(userId, driftEngagementId, { idempotencyKey: key(), service: 'External statutory audit', periodStart: '2025-01-01', periodEnd: '2025-12-31', totalAmount: '120000.01' }));
+        const driftLifecycle = async (command: string) => {
+          const engagement = await db.engagement.findUniqueOrThrow({ where: { id: driftEngagementId }, select: { version: true } });
+          return applyLifecycleCommand(driftEngagementId, partnerId, { command, expectedVersion: engagement.version, idempotencyKey: key() });
+        };
+        await driftLifecycle('OPEN_PROPOSAL');
+        await presentProposal(userId, driftEngagementId, driftProposal.id, { idempotencyKey: key(), expectedVersion: 1 });
+        await driftLifecycle('DISPATCH_PROPOSAL');
+        await createAcceptanceCase(userId, driftEngagementId, { idempotencyKey: key(), track: 'NEW_CLIENT' });
+        await recordAcceptanceAnswer(userId, driftEngagementId, { idempotencyKey: key(), questionId: 'ubo', answer: 'Holding family office', evidenceRef: 'ubo-register.pdf' });
+        await recordAcceptanceAnswer(userId, driftEngagementId, { idempotencyKey: key(), questionId: 'aml', answer: 'Cleared', evidenceRef: 'aml-check.pdf' });
+        await recordAcceptanceAnswer(userId, driftEngagementId, { idempotencyKey: key(), questionId: 'integrity', answer: 'No adverse findings' });
+        await recordAcceptanceAnswer(userId, driftEngagementId, { idempotencyKey: key(), questionId: 'independence', answer: 'Confirmed', evidenceRef: 'independence.pdf' });
+        await completeAcceptanceReview(userId, driftEngagementId);
+        await clearAcceptanceCase(partnerId, driftEngagementId, { idempotencyKey: key(), reason: 'ISA 220 acceptance complete; independence confirmed.' });
+        return { id: driftEngagementId, proposalId: driftProposal.id, lifecycle: driftLifecycle };
       };
-      await driftLifecycle('OPEN_PROPOSAL');
-      await presentProposal(userId, driftEngagementId, driftProposal.id, { idempotencyKey: key(), expectedVersion: 1 });
-      await driftLifecycle('DISPATCH_PROPOSAL');
-      await createAcceptanceCase(userId, driftEngagementId, { idempotencyKey: key(), track: 'NEW_CLIENT' });
-      await recordAcceptanceAnswer(userId, driftEngagementId, { idempotencyKey: key(), questionId: 'ubo', answer: 'Holding family office', evidenceRef: 'ubo-register.pdf' });
-      await recordAcceptanceAnswer(userId, driftEngagementId, { idempotencyKey: key(), questionId: 'aml', answer: 'Cleared', evidenceRef: 'aml-check.pdf' });
-      await recordAcceptanceAnswer(userId, driftEngagementId, { idempotencyKey: key(), questionId: 'integrity', answer: 'No adverse findings' });
-      await recordAcceptanceAnswer(userId, driftEngagementId, { idempotencyKey: key(), questionId: 'independence', answer: 'Confirmed', evidenceRef: 'independence.pdf' });
-      await completeAcceptanceReview(userId, driftEngagementId);
-      await clearAcceptanceCase(partnerId, driftEngagementId, { idempotencyKey: key(), reason: 'ISA 220 acceptance complete; independence confirmed.' });
+      const { proposalId: driftProposalId, lifecycle: driftLifecycle } = await sibling('Gate drift engagement');
       // Legacy malformed acceptance fixture: the application never produces this staff-style response.
-      await db.commercialProposal.update({ where: { id: driftProposal.id }, data: { status: 'ACCEPTED', clientResponse: { revision: 99, evidenceRef: 'tampered.pdf' } } });
+      await db.commercialProposal.update({ where: { id: driftProposalId }, data: { status: 'ACCEPTED', clientResponse: { revision: 99, evidenceRef: 'tampered.pdf' } } });
       const drifted = await driftLifecycle('ISSUE_ENGAGEMENT_LETTER').then(() => null, (error: unknown) => error);
       assert.match(drifted instanceof Error ? drifted.message : String(drifted), /does not match its presented revision/i, 'drifted acceptance evidence cannot produce a false clearance');
+
+      // T063 AC2 — the same change while the letter is being issued. The command waits for the change and then reads it.
+      const raced = await sibling('Gate race engagement');
+      let release = () => {}, holding = () => {};
+      const held = new Promise<void>(done => { holding = done; }), go = new Promise<void>(done => { release = done; });
+      const change = db.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM "Engagement" WHERE id = ${raced.id}::uuid FOR UPDATE`;
+        await tx.commercialProposal.update({ where: { id: raced.proposalId }, data: { status: 'ACCEPTED', clientResponse: { revision: 99, evidenceRef: 'changed.pdf' } } });
+        holding();
+        await go;
+      }, { timeout: 20_000 });
+      await held;
+      let answered = false;
+      const issuing = raced.lifecycle('ISSUE_ENGAGEMENT_LETTER').then(() => null, (error: unknown) => error).finally(() => { answered = true; });
+      await new Promise(done => setTimeout(done, 500));
+      assert.equal(answered, false, 'the command waits for the change that is under way');
+      release();
+      await change;
+      assert.match(String(await issuing), /does not match its presented revision/i);
+      assert.equal(await db.engagementLetterRecord.count({ where: { engagementId: raced.id } }), 0);
+      assert.equal((await db.engagement.findUniqueOrThrow({ where: { id: raced.id } })).state, 'DUAL_KEY_PENDING');
+      // Two people issue the letter at once: one letter, one winner.
+      const both = await sibling('Gate double engagement');
+      await acceptPresentedProposalFixture(userId, both.id, both.proposalId);
+      // After a proper acceptance nobody changes the terms or the answer any more.
+      await assert.rejects(db.commercialProposal.update({ where: { id: both.proposalId }, data: { totalAmount: '1.00' } }), /immutable/);
+      const outcomes = await Promise.allSettled([both.lifecycle('ISSUE_ENGAGEMENT_LETTER'), both.lifecycle('ISSUE_ENGAGEMENT_LETTER')]);
+      assert.deepEqual(outcomes.map(row => row.status).sort(), ['fulfilled', 'rejected']);
+      assert.equal(await db.engagementLetterRecord.count({ where: { engagementId: both.id } }), 1);
 
       // T070 AC2 — both milestones derive from the fee; their sum never exceeds it.
       await db.practiceAccount.createMany({ data: [

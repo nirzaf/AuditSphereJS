@@ -460,6 +460,17 @@ test('[AC-16] Slice 8 accounting period maintenance, opening bridges, restatemen
     assert.equal(sourcesRes.body.revision, '2');
     assert.equal(sourcesRes.body.items.length, 2);
 
+    // The screens read the state of the action before each preview.
+    const stateOf = (auth: { headers: Record<string, string> }, query: string) => api('GET', `/api/ui/accounting/period-maintenance/clients/${clientId}/state?${query}`, auth);
+    for (const action of ['ROLL_FORWARD', 'CREATE_RESTATEMENT']) {
+      const { status, body: { reviewBasis, ...state } } = await stateOf(prepAuth, `action=${action}&periodId=${priorPeriodId}`);
+      assert.equal(status, 200);
+      assert.match(reviewBasis, /^[a-f0-9]{64}$/);
+      assert.deepEqual(state, { clientId, action, periodId: priorPeriodId, restatementId: null, canProceed: true, blockers: [] });
+    }
+    assert.equal((await stateOf(prepAuth, `action=ROLL_FORWARD&periodId=${randomUUID()}`)).status, 403);
+    assert.equal((await stateOf(prepAuth, `action=APPROVE_RESTATEMENT&restatementId=${randomUUID()}`)).status, 403);
+
     // 3, 4, 5. Period maintenance ROLL_FORWARD preview -> actions -> idempotent replay -> receipt lookup
     const rfReqId = randomUUID();
     const rfReviewBasis = sha256('rf-review-basis');
@@ -583,6 +594,10 @@ test('[AC-16] Slice 8 accounting period maintenance, opening bridges, restatemen
     // Only an independent reviewer may review a submitted restatement; its preparer may not.
     assert.deepEqual(await restatementRow(revAuth), { ...(await restatementRow(revAuth))!, periodCode: 'FY2025', status: 'SUBMITTED', canReview: true });
     assert.equal((await restatementRow(prepAuth))?.canReview, false);
+
+    const approvalState = await stateOf(revAuth, `action=APPROVE_RESTATEMENT&restatementId=${restatementId1}`);
+    assert.deepEqual([approvalState.status, approvalState.body.periodId, approvalState.body.restatementId, approvalState.body.canProceed], [200, priorPeriodId, restatementId1, true]);
+    assert.equal((await stateOf(prepAuth, `action=APPROVE_RESTATEMENT&restatementId=${restatementId1}`)).status, 403);
 
     const arReqId = randomUUID();
     const arBasis = sha256('ar-basis');

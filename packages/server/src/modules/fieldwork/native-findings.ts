@@ -56,7 +56,7 @@ function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   return data.data;
 }
 
-async function locate(actor: Actor, key: string) {
+export async function findingEngagement(actor: Actor, key: string) {
   const findingId = parse(id, key);
   if (!actor.staff) throw denied();
   const record = await db.nativeAuditFinding.findFirst({
@@ -113,7 +113,7 @@ async function current(tx: Tx, actor: Actor, context: Context, finding: string):
 
 async function readCurrent<T>(actor: Actor, key: string,
   reader: (tx: Tx, context: Context, state: State) => Promise<T>) {
-  const { findingId, engagementId } = await locate(actor, key);
+  const { findingId, engagementId } = await findingEngagement(actor, key);
   const result = await completionRead(actor, engagementId, async (tx, context) => {
     const state = await current(tx, actor, context, findingId);
     return { basis: context.basis, state, data: await reader(tx, context, state) };
@@ -204,7 +204,7 @@ export async function applyFinding(actor: Actor, key: string, body: unknown) {
   const request = parse(command, body);
   const { expectedRequestHash, requestId, expectedRevision, reviewBasis, fields } = request;
   if (!request.reviewed || !expectedRequestHash) throw invalid();
-  const { findingId, engagementId } = await locate(actor, key);
+  const { findingId, engagementId } = await findingEngagement(actor, key);
   return completionWrite(actor, engagementId, async (tx, context) => {
     await permission(tx, actor, context, fields.action);
     const existing = await retained(tx, actor, context, findingId, requestId, expectedRequestHash);

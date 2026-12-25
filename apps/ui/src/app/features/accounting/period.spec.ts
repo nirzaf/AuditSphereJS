@@ -29,6 +29,7 @@ const record = (n = 1) => ({
   mappingLabel: 'APPROVED',
   pbc: { engagementId: id(30), owner: 'Synthetic liaison', dueDate: '2026-12-31', state: 'OPEN' },
   task: { title: 'Synthetic task', owner: 'Synthetic staff', dueDate: '2026-12-30', state: 'OPEN' },
+  lifecycle: { canActivate: false, canClose: false, canReopen: false, events: [] as object[] },
 });
 
 describe('exact accounting period record and handoffs', () => {
@@ -473,5 +474,33 @@ describe('exact accounting period record and handoffs', () => {
     params.next(convertToParamMap({ id: 'invalid' }));
     TestBed.tick();
     http.expectNone((r) => r.url.startsWith('/api/ui/accounting/periods/'));
+  });
+
+  it('closes an active period with a reason and retries only the same request after an unknown outcome', async () => {
+    const f = open(), host = f.nativeElement as HTMLElement;
+    const active = { ...record(), status: 'ACTIVE', lifecycle: { canActivate: false, canClose: true, canReopen: false,
+      events: [{ id: id(60), action: 'ACTIVATE', reason: 'The trial balance is accepted.', occurredAt: '2026-02-01T08:00:00.000Z', by: 'Mia Manager' }] } };
+    readPeriod(active);
+    readEvidence();
+    f.detectChanges();
+    expect(host.textContent).toContain('Activated by Mia Manager');
+    const button = (name: string) => [...host.querySelectorAll('button')].find(row => row.textContent!.includes(name))!;
+    expect(button('Close period').disabled).toBe(true);
+    f.componentInstance.reason.set('The audit file is complete.');
+    f.detectChanges();
+    button('Close period').click();
+    const first = http.expectOne(`/api/ui/accounting/clients/${id(10)}/periods/${id(1)}/close`), sent = first.request.body as object;
+    expect(sent).toMatchObject({ expectedRevision: '2', reason: 'The audit file is complete.' });
+    first.flush({}, { status: 503, statusText: 'Unknown' });
+    await f.whenStable();
+    f.detectChanges();
+    button('Retry the same request').click();
+    const second = http.expectOne(`/api/ui/accounting/clients/${id(10)}/periods/${id(1)}/close`);
+    expect(second.request.body).toEqual(sent);
+    second.flush({ code: 'gate.blocked', message: 'Resolve active engagement holds before closing the reporting period.' }, { status: 409, statusText: 'Conflict' });
+    await f.whenStable();
+    f.detectChanges();
+    expect(host.querySelector('[role=alert]')!.textContent).toContain('Resolve active engagement holds');
+    f.destroy();
   });
 });

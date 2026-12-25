@@ -1,3 +1,4 @@
+import { FindingPapers } from './finding-papers';
 import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, NavigationCancel, NavigationEnd, NavigationError, NavigationStart, Router, RouterLink } from '@angular/router';
@@ -151,7 +152,7 @@ export class PopulationRecord {
 
 @Component({
   selector: 'audit-finding',
-  imports: [FormsModule, RouterLink, MatButtonModule, FindingCommandReview, ...SHARED],
+  imports: [FormsModule, RouterLink, MatButtonModule, FindingCommandReview, FindingPapers, ...SHARED],
   template: `
     <nav aria-label="Breadcrumb"><a routerLink="/app">Portfolio</a> / <span>Finding</span></nav>
     <audit-page-header title="Finding" eyebrow="Audit findings" description="Finding detail, management response and in-period correction status." />
@@ -166,6 +167,7 @@ export class PopulationRecord {
           <dt>Status</dt><dd>{{ f.status }}</dd><dt>Raised</dt><dd>{{ f.createdAt.slice(0, 16).replace('T', ' ') }} UTC</dd></dl></section>
       <section class="panel"><h2>Management response & action</h2>
         @if (f.managementResponse) { <blockquote>{{ f.managementResponse }}</blockquote> } @else { <p>No management response has been recorded.</p> }</section>
+      <audit-finding-papers [findingId]="f.id" />
       @if (f.canRecordResponse) { <section class="panel"><h2>Record management response</h2>
         <form (submit)="$event.preventDefault(); respond(f.id)">
           <label>Management response <textarea name="resp" [(ngModel)]="response" rows="4" required maxlength="20000"></textarea></label>

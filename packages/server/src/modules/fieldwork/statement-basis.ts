@@ -111,8 +111,9 @@ async function project(tx: Tx, actor: Actor, scope: IntakeScope, m: Candidate, g
       d.importState !== 'SEALED' || d.rowCount < 1 || d.rowCount > 20_000 || m.allocationCount < 1 || m.allocationCount > 5000 ||
       d.digestVersion !== DIGEST_VERSION || !['DEBIT_CREDIT','SIGNED_NET'].includes(d.sourceLayout) ||
       d.importProfileVersion !== (d.sourceLayout === 'DEBIT_CREDIT' ? 'tb-debit-credit.v1' : 'tb-signed-net.v1') ||
-      p.currency !== currency || choice.currency !== currency || p.startDate > p.endDate || !['DRAFT','ACTIVE'].includes(p.status) ||
-      d.periodRevision !== reportingPeriodDigest({ ...p, startDate: periodStart, endDate: periodEnd }) ||
+      p.currency !== currency || choice.currency !== currency || p.startDate > p.endDate || !['DRAFT','ACTIVE','CLOSED'].includes(p.status) ||
+      // The import keeps the status of that day. Only the status of a period can change afterwards, so a draft or an active one is the same period.
+      !['DRAFT','ACTIVE'].some(status => d.periodRevision === reportingPeriodDigest({ ...p, status, startDate: periodStart, endDate: periodEnd })) ||
       (book && (book.firmId !== firmId || book.clientId !== clientId || book.periodId !== p.id ||
         book.currency !== currency || book.basis !== p.basis || !['DRAFT','ACTIVE'].includes(book.status))) ||
       chart.status !== 'APPROVED' || !chart.publishedByUserId || chart.publishedByUserId === chart.createdByUserId ||

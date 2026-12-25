@@ -1,3 +1,5 @@
+import { Component, input } from '@angular/core';
+import { FindingPapers } from './finding-papers';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -13,6 +15,9 @@ const finding = (n = 1) => ({ id: id(n), engagementId: id(20), findingType: 'Syn
 const population = (n = 1) => ({ id: id(n), engagementId: id(20), purpose: 'Synthetic population', assertion: 'Existence', sourceReceiptReference: 'Synthetic receipt', extractionParameters: 'All rows', rowCount: 1,
   monetaryControlTotal: '10.00', currency: 'QAR', exclusions: null, status: 'PENDING_APPROVAL', createdAt: '2026-10-16T00:00:00Z', selections: [], evidence: [] });
 
+@Component({ selector: 'audit-finding-papers', template: '' })
+class NoPapers { readonly findingId = input.required<string>(); }
+
 describe('audit record route, draft and command safety', () => {
   let params: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
   let http: HttpTestingController;
@@ -21,6 +26,8 @@ describe('audit record route, draft and command safety', () => {
     params = new BehaviorSubject(convertToParamMap({ id: id(1) }));
     TestBed.configureTestingModule({ imports: [FindingRecord, PopulationRecord], providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
       { provide: ActivatedRoute, useValue: { paramMap: params } }] });
+    // The list of working papers reads its own data and has its own tests.
+    TestBed.overrideComponent(FindingRecord, { remove: { imports: [FindingPapers] }, add: { imports: [NoPapers] } });
     http = TestBed.inject(HttpTestingController);
     TestBed.inject(SessionService).current.set({ userId: id(90), firmId: id(91), generation: '1', staff: true });
   });

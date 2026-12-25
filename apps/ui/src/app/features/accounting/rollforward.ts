@@ -37,10 +37,13 @@ import { ReviewedPeriodMaintenance } from './period-maintenance-reviewed-state';
             @for (k of prior()?.packages ?? []; track k.id) { <option [value]="k.id">{{ k.id }} · {{ k.currency }} · {{ k.hashPrefix }}</option> }</select></label>
           <label>Prior closing amount <input name="closing" inputmode="decimal" [(ngModel)]="f.closing" required /></label>
           <label>Current opening amount <input name="opening" inputmode="decimal" [(ngModel)]="f.opening" required /></label>
+          <label>Closing evidence file <input type="file" name="evidence-file" aria-describedby="evidence-file-note" (change)="fingerprint($event)" /></label>
           <label>Source SHA-256 <input name="hash" [(ngModel)]="f.hash" maxlength="64" required /></label>
           <label>Evidence reference <input name="evidence" [(ngModel)]="f.evidence" maxlength="2000" required /></label>
           <button matButton="filled" type="submit" [disabled]="!flow.canPrepare('ROLL_FORWARD')">{{ cmd.busy() ? 'Loading…' : 'Preview roll-forward' }}</button>
         </form>
+        <p id="evidence-file-note">Choose the file that proves the closing balances. This page works out its fingerprint (SHA-256) and does not upload the file.
+          @if (evidenceFile()) { <span role="status">The fingerprint of {{ evidenceFile() }} is filled in.</span> }</p>
         @if (closedError()) { <p role="alert" class="error-text">{{ closedError() }}</p> }
       </section>
       <section class="panel" aria-labelledby="history-heading">
@@ -198,6 +201,17 @@ export class PeriodRollforward {
     const nextStart = new Date(p.endDate + 'T00:00:00Z'); nextStart.setUTCDate(nextStart.getUTCDate() + 1);
     Object.assign(this.f, { currency: p.currency, basis: p.basis, code: Number.isInteger(year) && /^\d+$/.test(p.periodCode) ? String(year + 1) : p.periodCode + '-NEXT',
       start: nextStart.toISOString().slice(0, 10), end: `${nextStart.getUTCFullYear()}-12-31` });
+  }
+  /** The name of the file whose fingerprint was filled in. */
+  readonly evidenceFile = signal('');
+  async fingerprint(event: Event): Promise<void> {
+    const file = (event.target as HTMLInputElement).files?.[0], valid = this.ticket();
+    if (!file) return;
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
+    if (!valid()) return;
+    this.f.hash = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+    if (!this.f.evidence.trim()) this.f.evidence = file.name;
+    this.evidenceFile.set(file.name);
   }
   async prepare(): Promise<void> {
     const p = this.prior(), f = this.f, closing = decimalInput(f.closing, 6), opening = decimalInput(f.opening, 6);

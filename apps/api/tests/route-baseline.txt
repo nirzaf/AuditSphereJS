@@ -816,6 +816,8 @@ GET /api/ui/findings/:findingId/commands/receipts/:requestId FindingsUiControlle
 GET /api/ui/findings/:findingId/commands/state FindingsUiController.state staff-session
 GET /api/ui/findings/:id FindingsUiController.detail staff-session
 POST /api/ui/findings/:id/management-letter-designation FindingsUiController.reviewedLetterDesignation staff-session
+GET /api/ui/findings/:id/papers FindingsUiController.papers staff-session
+POST /api/ui/findings/:id/papers FindingsUiController.linkPaper staff-session
 POST /api/ui/findings/:id/response FindingsUiController.reviewedFindingResponse staff-session
 POST /api/ui/firm-seal WorkspaceUiController.registerFirmSeal staff-session
 GET /api/ui/gl-completeness/:id LedgerIntakeUiController.proofReview staff-session
@@ -1053,6 +1055,7 @@ GET /api/ui/settings/firm-setup FirmSetupController.read staff-session
 POST /api/ui/sign-out StaffSessionController.signOut staff-session
 POST /api/ui/signatures WorkspaceUiController.registerSignature staff-session
 POST /api/ui/unlisted-service-requests/:id/decision WorkspaceUiController.decideUnlistedService staff-session
+GET /api/ui/work/procedure-reviews NativeSupplementalReviewUiController.procedureReviews staff-session
 GET /api/ui/work/reviews NativeSupplementalReviewUiController.queue staff-session
 GET /api/ui/work/tasks WorkflowTaskQueueUiController.tasks staff-session
 GET /api/ui/workspace-availability PortfolioUiController.availability staff-session

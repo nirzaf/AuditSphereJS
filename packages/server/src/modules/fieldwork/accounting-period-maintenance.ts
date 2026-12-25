@@ -103,8 +103,8 @@ function isoDateOnly(d: Date): string {
 }
 
 function actorEpochString(actor: StaffSessionActor): string {
-  const n = BigInt(actor.generation || 1);
-  return (n > 0n ? n : 1n).toString();
+  // The page compares this with its own session. A person who was never signed out everywhere has 0.
+  return BigInt(actor.generation || 0).toString();
 }
 
 async function authorizeClientAccounting(
@@ -819,6 +819,32 @@ async function evaluateMaintenanceCommand(
     origPkg: null,
     revPkg: null,
   };
+}
+
+const stateQuery = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.enum(['ROLL_FORWARD', 'CREATE_RESTATEMENT']), periodId: uuid }),
+  z.strictObject({ action: z.literal('APPROVE_RESTATEMENT'), restatementId: uuid }),
+]);
+
+/** What the maintenance screens read before a preview: whether the action can start, and a fingerprint of what was read. */
+export async function periodMaintenanceState(actor: StaffSessionActor, clientId: string, query: unknown) {
+  const cId = parseOrThrow(uuid, clientId), input = parseOrThrow(stateQuery, query);
+  return db.$transaction(async (tx) => {
+    await authorizeClientAccounting(tx, actor, cId, input.action === 'APPROVE_RESTATEMENT' ? 'REVIEW' : 'WRITE');
+    const where = { firmId: actor.firmId, clientId: cId };
+    const restatement = input.action === 'APPROVE_RESTATEMENT' ? await tx.clientPeriodRestatement.findFirst({
+      where: { ...where, id: input.restatementId }, select: { id: true, periodId: true, createdByUserId: true, approval: { select: { id: true } } } }) : null;
+    const periodId = 'periodId' in input ? input.periodId : restatement?.periodId;
+    const period = periodId ? await tx.clientReportingPeriod.findFirst({ where: { ...where, id: periodId }, select: { id: true, status: true, revision: true } }) : null;
+    if (!period) throw new UiError(403, 'scope.denied');
+    const blockers: string[] = [];
+    if (!restatement && period.status !== 'CLOSED') blockers.push('Close the period first. A Partner closes it on the page of the period.');
+    if (restatement?.approval) blockers.push('This restatement is already approved.');
+    if (restatement?.createdByUserId === actor.userId) blockers.push('Another person must approve this restatement.');
+    return { clientId: cId, action: input.action, periodId: period.id, restatementId: restatement?.id ?? null, canProceed: !blockers.length, blockers,
+      reviewBasis: sha256Json(['period-maintenance-state.v1', actor.firmId, actor.userId, actorEpochString(actor), cId, input.action, period.id, period.status, String(period.revision),
+        restatement?.id ?? null, !!restatement?.approval]) };
+  }, { isolationLevel: 'RepeatableRead' });
 }
 
 export async function previewPeriodMaintenanceAction(actor: StaffSessionActor, clientId: string, body: unknown) {

@@ -1,8 +1,10 @@
-import { Component, inject } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { Component, computed, inject, linkedSignal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
-import { Api, routeGuid } from '../../core/api';
-import { date, guid, nullable, obj, text } from '../../core/decode';
+import { Api, CommandState, routeGuid } from '../../core/api';
+import { arr, bool, date, guid, instant, nullable, obj, oneOf, text } from '../../core/decode';
 import { SHARED } from '../../core/ui';
 import { AccountingPeriodEvidence, int64String } from './period-evidence';
 
@@ -26,17 +28,19 @@ export const decodePeriodRecord = obj({
   mappingLabel: nullable(text),
   pbc: nullable(obj({ engagementId: guid, owner: text, dueDate: text, state: text })),
   task: nullable(obj({ title: text, owner: text, dueDate: text, state: text })),
+  lifecycle: obj({ canActivate: bool, canClose: bool, canReopen: bool,
+    events: arr(obj({ id: guid, action: oneOf('ACTIVATE', 'CLOSE', 'REOPEN'), reason: text, occurredAt: instant, by: text }), 50) }),
 });
 
 @Component({
   selector: 'audit-accounting-period',
-  imports: [RouterLink, MatButtonModule, AccountingPeriodEvidence, ...SHARED],
+  imports: [DatePipe, FormsModule, RouterLink, MatButtonModule, AccountingPeriodEvidence, ...SHARED],
   template: `
     <a routerLink="/app/accounting">← Back to accounting workspace</a>
     <audit-page-header
       title="Accounting period"
       eyebrow="Accounting record"
-      description="This page is a read-only exact-record view. Opening a period does not broaden client or engagement authorization."
+      description="The period, its records and its status. Activate it after the trial balance is accepted. A Partner closes it, and a closed period can be rolled forward or restated."
     />
     <button matButton="outlined" (click)="period.reload()">Refresh period</button>
     <audit-state [loading]="period.loading()" [error]="period.error()" label="scoped period" />
@@ -69,6 +73,30 @@ export const decodePeriodRecord = obj({
           <dt>Latest mapping</dt>
           <dd>{{ p.mappingLabel ?? 'Not recorded' }}</dd>
         </dl>
+      </section>
+      <section class="panel" aria-labelledby="lifecycle-heading">
+        <h2 id="lifecycle-heading">Status of the period</h2>
+        @if (command.message()) { <p [attr.role]="command.failed() ? 'alert' : 'status'">{{ command.message() }}</p> }
+        @if (step(); as s) {
+          <p>{{ s.explanation }}</p>
+          <p><label for="period-reason">Reason (at least 10 characters)</label><br />
+            <textarea id="period-reason" rows="2" maxlength="2000" style="width: 100%; box-sizing: border-box" [ngModel]="reason()"
+              (ngModelChange)="reason.set($event)" [disabled]="command.busy() || command.uncertain()"></textarea></p>
+          @if (command.uncertain()) {
+            <button matButton="outlined" type="button" [disabled]="command.busy()" (click)="retry(s)">Retry the same request</button>
+          } @else {
+            <button matButton="filled" type="button" [disabled]="command.busy() || reason().trim().length < 10" (click)="run(s)">{{ s.label }}</button>
+          }
+        } @else {
+          <p>{{ p.status === 'DRAFT' ? 'The people who manage the periods of this client can activate it.' : 'A Partner of the engagement can ' + (p.status === 'CLOSED' ? 'reopen it.' : 'close it.') }}</p>
+        }
+        @if (p.lifecycle.events.length) {
+          <ul aria-label="Status history">
+            @for (event of p.lifecycle.events; track event.id) {
+              <li>{{ past[event.action] }} by {{ event.by }}, <time [attr.datetime]="event.occurredAt">{{ event.occurredAt | date: 'medium' }}</time>: {{ event.reason }}</li>
+            }
+          </ul>
+        }
       </section>
       <section class="panel" aria-labelledby="workflow-heading">
         <h2 id="workflow-heading">Workflow handoffs</h2>
@@ -125,4 +153,33 @@ export class AccountingPeriodRecord {
     },
     'This period is not visible under the current accounting grant.',
   );
+  readonly command = new CommandState(this.api);
+  readonly past = { ACTIVATE: 'Activated', CLOSE: 'Closed', REOPEN: 'Reopened' };
+  readonly reason = linkedSignal({ source: this.id, computation: () => '' });
+  readonly step = computed(() => {
+    const p = this.period.data();
+    if (!p || this.period.loading()) return null;
+    const url = `/api/ui/accounting/clients/${p.clientId}/periods/${p.id}/`, { canActivate, canClose, canReopen } = p.lifecycle;
+    if (canActivate) return { url: url + 'activate', revision: p.revision, label: 'Activate period', done: 'The period is active.', explanation: 'The period can be activated once its trial balance is accepted. Activate it before the detailed work: lists of the client taken before must be taken again.' };
+    if (canClose) return { url: url + 'close', revision: p.revision, label: 'Close period', done: 'The period is closed.',
+      explanation: 'After the close, nobody can map accounts, post adjustments or prepare new schedules for this period. Holds must be released first.' };
+    if (canReopen) return { url: url + 'reopen', revision: p.revision, label: 'Reopen period', done: 'The period is active again.', explanation: 'A period can be reopened until the next period is active.' };
+    return null;
+  });
+  private request: { url: string; body: object } | null = null;
+  async run(step: NonNullable<ReturnType<typeof this.step>>): Promise<void> {
+    if (this.reason().trim().length < 10) return;
+    this.request = { url: step.url, body: { expectedRevision: step.revision, reason: this.reason().trim(), requestKey: crypto.randomUUID() } };
+    await this.send(step.done);
+  }
+  /** The outcome is unknown: the same request key makes a second execution impossible. */
+  async retry(step: NonNullable<ReturnType<typeof this.step>>): Promise<void> {
+    this.command.uncertain.set(false);
+    await this.send(step.done);
+  }
+  private async send(done: string): Promise<void> {
+    const request = this.request;
+    if (!request) return;
+    await this.command.run(request.url, request.body, done, () => { this.reason.set(''); this.period.reload(); });
+  }
 }

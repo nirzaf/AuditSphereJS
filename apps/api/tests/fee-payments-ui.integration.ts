@@ -4623,6 +4623,12 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
                     row?.proposedJournalId,row?.nativeUncorrectedOnly],
                   [id,signedFields.accountArea,'FACTUAL',amount,'QAR','EVALUATED',null,true]);
                 }
+                // T105 AC1: both amounts are far below the threshold, and the concern is still there for the reviewer.
+                const {sadThreshold}=await db.materialityAssessment.findUniqueOrThrow({where:{id:materialityAssessmentId},select:{sadThreshold:true}});
+                assert.ok(sadThreshold && Number(sadThreshold)>10.250001,String(sadThreshold));
+                for(const id of [declared.differenceId,declaredNegative.differenceId])
+                  assert.ok(JSON.stringify(await ok(await readWrite(root,planAuth))).includes(id));
+                assert.equal(JSON.stringify(await ok(await readWrite(root,planAuth))).split(JSON.stringify(signedFields.qualitativeConcerns)).length-1>=2,true);
                 const ratifyDraft=prepare('RATIFY_MATERIALITY','0',{materialityAssessmentId,
                   rationale:'Synthetic independent Partner ratifies the exact current approved assessment and retained source only.'});
                 await failure(await readWrite(root+'/preview',planAuth,ratifyDraft),403,'scope.denied');

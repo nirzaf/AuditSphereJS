@@ -485,6 +485,11 @@ uploads already use. No Microsoft 365 permission changes. The transfer to a live
 reviews (`AuditSample`, `AuditSampleItem`, `AuditSampleResult`, `AuditSampleDecision`). Nobody changes or deletes one. The rights come from
 the place on the engagement team. No Microsoft 365 permission changes.
 
+### Working papers behind a finding
+
+2026-12-25, verified locally. Migration `202612250002_finding_papers`. The API login reads and adds the links between a finding and the
+exact version of a working paper (`AuditFindingPaper`). Nobody changes or deletes one. No Microsoft 365 permission changes.
+
 ### Documents of a release
 
 2026-12-24, verified locally. Migration `202612240021_release_documents`. The API login reads and adds the files of a release

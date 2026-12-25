@@ -1,3 +1,4 @@
+import { findingPapers, linkFindingPaper } from './finding-papers.js';
 import { populationDetail, registerPopulation } from './native-populations.js';
 import { applyFinding, createFinding, findingDetail, findingLookup, findingState, previewFinding,
   reviewedFindingResponse, reviewedLetterDesignation } from './native-findings.js';
@@ -41,6 +42,17 @@ export class FindingsUiController {
   @Get('findings/:id')
   detail(@Req() request: Request, @Param('id') key: string, @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => findingDetail(request.staffActor, key, query));
+  }
+
+  @Get('findings/:id/papers')
+  papers(@Req() request: Request, @Param('id') key: string, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => findingPapers(request.staffActor, key));
+  }
+
+  @Post('findings/:id/papers')
+  @HttpCode(200)
+  linkPaper(@Req() request: Request, @Param('id') key: string, @Body() body: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, async () => ({ value: await linkFindingPaper(request.staffActor, key, body) }));
   }
 
   @Get('findings/:findingId/commands/state')

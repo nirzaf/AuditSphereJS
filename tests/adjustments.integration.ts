@@ -160,12 +160,23 @@ test('adjustment journals stay balanced, separate from the firm ledger, and post
       assert.deepEqual(reverted.includedJournalReferences, ['ADJ-1', 'ADJ-1-REV', 'ADJ-3', 'ADJ-3-REV']);
       assert.equal(await db.publishedBalanceRow.count({ where: { publicationId: publication.id, current: '1000.000000' } }), 1);
 
+      // T103 AC2: the firm keeps its own ledger. A client adjustment with the code of a firm account changes nothing there, and has no column that could name one.
+      const firmAccount = await db.practiceAccount.create({ data: { firmId, code: '9100', name: 'Firm bank account', kind: 'ASSET' } });
+      const sameCode = await createAdjustmentJournal(preparerId, engagementId, { reference: 'ADJ-9100', memo: 'Client account with the same number', lines: [
+        { accountCode: '9100', fsli: 'Cash', debit: '75.000000' }, { accountCode: '2000', fsli: 'Trade payables', credit: '75.000000' }] }) as { journalId: string };
+      await postAdjustmentJournal(reviewerId, engagementId, sameCode.journalId, { expectedVersion: 1 });
+      assert.deepEqual([await db.practiceJournal.count(), await db.practiceJournalLine.count({ where: { accountId: firmAccount.id } })], [0, 0]);
+      const [{ links }] = await db.$queryRaw<[{ links: number }]>`SELECT count(*)::int AS links FROM pg_constraint WHERE contype = 'f'
+        AND conrelid IN ('"AdjustmentJournal"'::regclass, '"AdjustmentJournalLine"'::regclass) AND confrelid::regclass::text ~ 'Practice|Firm(Journal|Account|Ledger)'`;
+      assert.equal(links, 0);
+      await reverseAdjustmentJournal(reviewerId, engagementId, sameCode.journalId, { expectedVersion: 2 });
+
       const all = await listAdjustmentJournals(engagementId);
-      assert.equal(all.length, 6);
-      // ADJ-1-REV and ADJ-3-REV are posted; ADJ-2 and RAW-1 stay drafts; ADJ-1 and ADJ-3 are reversed.
-      assert.equal((await listAdjustmentJournals(engagementId, { status: 'POSTED' })).length, 2);
+      assert.equal(all.length, 8);
+      // ADJ-1-REV, ADJ-3-REV and ADJ-9100-REV are posted; ADJ-2 and RAW-1 stay drafts; ADJ-1, ADJ-3 and ADJ-9100 are reversed.
+      assert.equal((await listAdjustmentJournals(engagementId, { status: 'POSTED' })).length, 3);
       assert.equal((await listAdjustmentJournals(engagementId, { status: 'DRAFT' })).length, 2);
-      assert.equal((await listAdjustmentJournals(engagementId, { status: 'REVERSED' })).length, 2);
+      assert.equal((await listAdjustmentJournals(engagementId, { status: 'REVERSED' })).length, 3);
       await assert.rejects(listAdjustmentJournals(engagementId, { status: 'UNKNOWN' }), /Unknown status filter/);
 
       console.log('adjustment journals balanced, immutable when posted and reversed rather than edited');

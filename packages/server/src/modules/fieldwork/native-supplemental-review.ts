@@ -1,3 +1,5 @@
+import { procedureReviewQueue } from './procedure-review-queue.js';
+import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -259,3 +261,6 @@ export function nativeSupplementalProcedureReview(actor:Actor,rawId:string,rawQu
     return result;
   });
 }
+
+export const procedureReviews = (actor: StaffSessionActor, query: unknown) =>
+  db.$transaction(tx => procedureReviewQueue(tx, actor, query), { isolationLevel: 'RepeatableRead' });

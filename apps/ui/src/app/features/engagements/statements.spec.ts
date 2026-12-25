@@ -207,6 +207,7 @@ describe('Statement review protected async state', () => {
     expect(root.textContent).toContain('Unadjusted mapped balances');
     expect(root.textContent).toContain('Synthetic cash');
     expect(root.textContent).not.toContain('Risk Band');
+    expect([...root.querySelectorAll('a[href*="line=CASH"]')].map(link => link.getAttribute('href')!.split('?')[0].split('/').at(-1))).toEqual(['new', 'audit-fieldwork']);
     expect(root.textContent).not.toContain('Export complete statement contributions');
     await f.componentInstance.export();
     http.expectNone(r => r.method === 'POST');

@@ -19,9 +19,10 @@ application refuses a step that comes too early and says what is missing.
 1. **Team & budget** on the engagement: assign people, hours and milestones.
 2. **Trial balance intake:** upload the client's trial balance and accept it. The chart of accounts takes its accounts over from it. Choose a
    statement line for each account and let another person approve the mapping.
-3. **Audit plan:** calculate materiality, round it, let the Partner approve it. Record risks and who answers them.
-4. **Rules of this engagement** on the audit plan: stricter ranges for this audit, if needed.
-5. The Partner approves the plan. The page lists what is still open before that.
+3. **Period:** open it from Accounting and activate it, before the detailed work starts.
+4. **Audit plan:** calculate materiality, round it, let the Partner approve it. Record risks and who answers them.
+5. **Rules of this engagement** on the audit plan: stricter ranges for this audit, if needed.
+6. The Partner approves the plan. The page lists what is still open before that.
 
 ## 3. Do the work (team)
 
@@ -38,7 +39,7 @@ application refuses a step that comes too early and says what is missing.
 
 ## 4. Review (manager, Partner, quality reviewer)
 
-1. The manager reviews every procedure and writes review notes. Only the reviewer closes a note.
+1. **My work** lists the working papers that wait for a review. The manager reviews every procedure and writes review notes. Only the reviewer closes a note.
 2. The manager compiles the summary review memorandum and submits the file to the Partner.
 3. The manager passes the audit to the Partner in the **Workflow** panel of the engagement. The panel shows the stage and what is missing.
 4. The quality Partner decides whether a quality review is needed and appoints the reviewer.
@@ -59,7 +60,9 @@ application refuses a step that comes too early and says what is missing.
 
 1. Finish the file within the firm's target. After 60 days it closes by itself. Then only a linked addendum is possible.
 2. Finance downloads a posted invoice as a Word file from its page, and follows open invoices under **Receivables ageing**.
-3. **Opportunity pipeline, renewals:** the client appears again before the next year. Evaluate the client again, and carry the
+3. **Period:** a Partner closes the period on its page. Then **Roll-forward** opens the next year from it. Choose the file that proves the closing
+   balances; the page works out its fingerprint.
+4. **Opportunity pipeline, renewals:** the client appears again before the next year. Evaluate the client again, and carry the
    approved mappings forward.
 
 ## For client contacts

@@ -11,8 +11,13 @@ Newest first. Nothing here was deployed by the project. Installing a release is 
   cancel or reopen it, and read its history. Managers add tasks on the engagement page.
 - **Tasks with a condition:** a template step such as "only for listed clients" becomes a task. If it does not apply, one manager cancels it
   with a reason and a second one confirms it.
-- **The engagement page leads to the accounts:** financial package, reconciliation, specialist schedule and analytical review. They had no link before.
+- **The engagement page leads to the accounts:** financial package, specialist schedule and analytical review. They had no link before.
   Team members see the tasks of the engagement there.
+- **Accounting periods of a client can be activated, closed and reopened** on the page of the period. A Partner closes and reopens. A closed period
+  can be rolled forward to the next year or restated; both pages did not work before.
+- **My work lists the working papers that wait for your review**, over all engagements.
+- **A finding names its working papers** with the exact version, and the archive contains the findings.
+- Statement lines lead to their analytical review and to fieldwork.
 - **Setup check:** `bun run setup:check` tries every service that the settings name and says in plain words what to repair. A wrong
   configuration is reported completely, not one error at a time. `bun run setup` prepares a local installation in one step.
 - The Administration page starts with what needs attention.
@@ -20,6 +25,7 @@ Newest first. Nothing here was deployed by the project. Installing a release is 
   file names people.
 
 Migration `202612250001` lets conditional steps become tasks. An earlier release still reads the data, but refuses such plans.
+Migration `202612250002` adds the working papers of a finding. Run `db:grants` after it.
 
 ## 2026-12-24
 

@@ -1,3 +1,4 @@
+import { ProcedureReviews } from './procedure-reviews';
 import { PortfolioNavigation } from '../portfolio/portfolio-contracts';
 import { NgTemplateOutlet } from '@angular/common';
 import { afterNextRender, Component, DestroyRef, effect, ElementRef, HostListener, inject, Injector, signal, untracked, viewChild } from '@angular/core';
@@ -192,7 +193,7 @@ const queueViews: { key: QueueView; label: string }[] = [
 
 @Component({
   selector: 'audit-work-queue',
-  imports: [MatButtonModule, RouterLink, NgTemplateOutlet, NativeWorkQueue, WorkflowTaskEvidencePanel, WorkflowTaskApplicabilityPanel, WorkflowTaskDependenciesPanel, WorkflowTaskCancellationPanel, ...SHARED],
+  imports: [MatButtonModule, RouterLink, NgTemplateOutlet, NativeWorkQueue, ProcedureReviews, WorkflowTaskEvidencePanel, WorkflowTaskApplicabilityPanel, WorkflowTaskDependenciesPanel, WorkflowTaskCancellationPanel, ...SHARED],
   template: `
     <audit-page-header title="My work" eyebrow="Engagement tasks"
       description="Your tasks for every client. Completing a task never replaces a review or an approval.">
@@ -220,6 +221,7 @@ const queueViews: { key: QueueView; label: string }[] = [
       <p><a matButton routerLink="/app/work/supplemental-reviews">Procedure reviews waiting for you</a></p>
     }
     @if (availability.current()?.nativeTasks === 'available') {
+      <audit-procedure-reviews />
       <audit-native-work-queue [embedded]="true" />
     }
     @if (taskAccessCurrent() && queueLocationValid()) {

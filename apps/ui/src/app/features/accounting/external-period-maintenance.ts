@@ -1,4 +1,5 @@
 import { Component,computed,inject,linkedSignal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { Api } from '../../core/api';
 import { arr,date,guid,nat,nullable,obj,oneOf,sha256,str,type Decoder } from '../../core/decode';
@@ -64,9 +65,9 @@ export function decodeBlockedRollForward(value:unknown,path:string,expected:Exte
 }
 
 @Component({
- imports:[MatButtonModule,...SHARED],
+ imports:[MatButtonModule,RouterLink,...SHARED],
  template:`
- <audit-page-header title="External reporting periods" description="Read-only reporting-period records. This view does not close, reopen or restate a period." />
+ <audit-page-header title="External reporting periods" description="Read-only reporting-period records. Open a period to activate it, close it or reopen it." />
  <button matButton type="button" [disabled]="overview.loading()" (click)="refresh()">Refresh external periods</button>
  <audit-state [loading]="overview.loading()" [error]="overview.error()" label="authorized external reporting periods" />
  @if (overview.data();as o) {
@@ -78,6 +79,7 @@ export function decodeBlockedRollForward(value:unknown,path:string,expected:Exte
        <article [attr.data-period-id]="p.id" [attr.data-client-id]="p.clientId">
          <h3>{{p.periodCode}} · {{p.clientName}}</h3><p>{{p.startDate}} to {{p.endDate}} · DRAFT · revision {{p.revision}}</p>
          @if(p.priorPeriodCode){<p>Prior period: {{p.priorPeriodCode}}</p>}
+         <a matButton [routerLink]="['/app/accounting/periods',p.id]">Open {{p.periodCode}}</a>
          <button matButton type="button" (click)="select(p.id)" [attr.aria-pressed]="selected()?.id===p.id">View recorded readiness for {{p.periodCode}}</button>
        </article>
      } @empty { <p>No supported draft reporting periods are visible in your current assignment.</p> }
@@ -86,7 +88,7 @@ export function decodeBlockedRollForward(value:unknown,path:string,expected:Exte
  @if (selected();as p) {
     <section class="panel" aria-label="Recorded partial period readiness">
       <h2>Recorded readiness for {{p.periodCode}}</h2>
-      <p>Partial checks only. This is not a close-readiness determination. Close and reopen are unavailable here.</p>
+      <p>Partial checks only. This is not a close-readiness determination. A Partner closes and reopens a period on its own page.</p>
       <audit-state [loading]="readiness.loading()" [error]="readiness.error()" label="exact period revision" />
       @if(readiness.data();as r){
         <p>{{r.packageCount}} recorded {{r.packageCount===1?'package':'packages'}} · revision {{r.revision}}</p>

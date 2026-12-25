@@ -31,6 +31,9 @@ export async function workingPapers(tx: Tx, scope: Scope) {
   const memoranda = await tx.summaryReviewMemorandum.findMany({ where, orderBy: { version: 'asc' }, include: { clearances: { orderBy: { clearedAt: 'asc' } } } });
   const versions = await tx.documentVersion.findMany({ where: { engagementId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], include: { document: { select: { filename: true, category: true } } } });
   const balances = await tx.periodDatasetRow.findMany({ where: { dataset: where }, orderBy: [{ datasetId: 'asc' }, { sourceLine: 'asc' }, { id: 'asc' }] });
+  const findings = await tx.nativeAuditFinding.findMany({ where, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], include: { actor: { select: { displayName: true } },
+    amendments: { orderBy: { resultRevision: 'asc' }, select: { resultRevision: true, action: true, after: true, createdAt: true, actor: { select: { displayName: true } } } },
+    papers: { orderBy: { linkedAt: 'asc' }, select: { revision: true, procedure: { select: { procedureCode: true } } } } } });
   const events = await tx.auditEvent.findMany({ where: { engagementId, NOT: { action: { startsWith: 'RECORDS_ARCHIVE' } } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     select: { createdAt: true, actorId: true, actorKind: true, action: true, resourceType: true, resourceId: true, payload: true } });
   const ids = [...new Set([...procedures.flatMap(row => row.events.map(item => item.actorUserId)), ...samples.flatMap(row => [...row.decisions.map(item => item.decidedBy), ...row.items.flatMap(item => item.results.map(result => result.testedBy))]),
@@ -59,6 +62,14 @@ export async function workingPapers(tx: Tx, scope: Scope) {
       journals.flatMap(row => row.lines.map(line => [row.reference, row.memo, row.status, line.draftRevision, line.position, line.accountCode, line.debit, line.credit, person(row.createdBy), row.createdAt]))),
     paper('review-memorandum', ['Version', 'Recommendations', 'Compiled by', 'Compiled at', 'Cleared by', 'Cleared at'],
       memoranda.flatMap(row => (row.clearances.length ? row.clearances : [null]).map(clearance => [row.version, row.recommendations, person(row.compiledByUserId), row.compiledAt, person(clearance?.partnerUserId ?? null), clearance?.clearedAt]))),
+    paper('findings', ['Finding', 'Revision', 'Step', 'Type', 'Impact', 'Amount', 'Status', 'Response of management', 'Recommendation', 'Working papers and versions', 'Person', 'Time'],
+      findings.flatMap(row => {
+        const text = (value: Prisma.JsonValue, key: string) => { const found = value && typeof value === 'object' && !Array.isArray(value) ? value[key] : null; return typeof found === 'string' ? found : ''; };
+        const papers = row.papers.map(item => `${item.procedure.procedureCode} version ${item.revision}`).join('; ');
+        return [[row.id, '1', 'RAISED', row.findingType, row.impactDescription, row.monetaryAmount, 'OPEN', '', '', papers, row.actor.displayName, row.createdAt],
+          ...row.amendments.map(item => [row.id, String(item.resultRevision), item.action, row.findingType, row.impactDescription, row.monetaryAmount, text(item.after, 'status'), text(item.after, 'managementResponse'),
+            text(item.after, 'letterRecommendation'), papers, item.actor.displayName, item.createdAt])];
+      })),
     paper('evidence-documents', ['File', 'Folder', 'Version', 'SHA-256', 'Bytes', 'Stored with', 'Reference', 'Added by', 'Added at'],
       versions.map(row => [row.document.filename, row.document.category, row.sequence, row.sha256, row.sizeBytes, row.provider, row.storageReference, person(row.createdBy), row.createdAt])),
     paper('audit-trail', ['Time', 'Person', 'Action', 'Record', 'Record ID', 'Details'],

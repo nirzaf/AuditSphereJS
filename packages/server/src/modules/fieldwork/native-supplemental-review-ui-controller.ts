@@ -1,4 +1,4 @@
-import { nativeSupplementalProcedureReview, nativeSupplementalReviewInbox } from './native-supplemental-review.js';
+import { nativeSupplementalProcedureReview, nativeSupplementalReviewInbox, procedureReviews } from './native-supplemental-review.js';
 import { supplementalApplicability } from './native-manual-procedures.js';
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
@@ -31,6 +31,12 @@ export class NativeSupplementalReviewUiController {
   @Get('procedures/:id/review')
   detail(@Req() request: Request, @Param('id') key: string, @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
     return this.respond(request, reply, () => nativeSupplementalProcedureReview(request.staffActor, key, query));
+  }
+
+  /** Working papers of the audit workprogram that wait for this reviewer. */
+  @Get('work/procedure-reviews')
+  procedureReviews(@Req() request: Request, @Query() query: unknown, @Res({ passthrough: true }) reply: Reply) {
+    return this.respond(request, reply, () => procedureReviews(request.staffActor, query));
   }
 
   @Get('work/reviews')

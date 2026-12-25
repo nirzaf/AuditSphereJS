@@ -2,7 +2,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { uiDate } from '../../platform/ui-scope.js';
-import { periodHandoffs, periodRecordScope } from '../fieldwork/public.js';
+import { periodHandoffs, periodLifecycle, periodRecordScope } from '../fieldwork/public.js';
 import { packageValidationStatus } from './package-validation.js';
 
 export async function periodRecord(actor: StaffSessionActor, id: string) {
@@ -29,6 +29,7 @@ export async function periodRecord(actor: StaffSessionActor, id: string) {
       packageId: latest?.id ?? null, packageLabel: latest
         ? packageValidationStatus(latest.supplementaryHash, latest.validations) + ' · v1 · ' + latest.currency : null,
       mappingId: mapping?.id ?? null, mappingLabel: mapping ? 'APPROVED · v' + mapping.version : null,
+      lifecycle: await periodLifecycle(tx, actor, clientId, period),
       } };
   }, { isolationLevel: 'RepeatableRead' });
   const current = await periodRecordScope(db, actor, id);

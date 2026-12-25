@@ -435,6 +435,7 @@ model Engagement {
 }
 
 model User {
+  auditFindingPapers AuditFindingPaper[]
   auditSamples AuditSample[]
   auditSampleResults AuditSampleResult[]
   auditSampleDecisions AuditSampleDecision[]
@@ -8040,6 +8041,7 @@ model NativeOperationalInvoiceOpenItem {
 }
 
 model NativeAuditFinding {
+ papers AuditFindingPaper[]
  id String @id @db.Uuid
  firmId String @db.Uuid
  clientId String @db.Uuid
@@ -11058,6 +11060,7 @@ model WorkprogramRiskLink {
 
 /// Append-only engagement procedure entry (canonical WF-01-01..WF-20-10 or ad-hoc ADHOC-*).
 model AuditWorkprogramProcedure {
+  findingPapers AuditFindingPaper[]
   samples AuditSample[]
   drafts AuditProcedureDraft[]
   riskLinks WorkprogramRiskLink[]
@@ -11093,6 +11096,7 @@ model AuditWorkprogramProcedure {
 
 /// Append-only per-procedure tailoring, submission, and independent review events.
 model AuditWorkprogramProcedureEvent {
+  findingPapers AuditFindingPaper[]
   id                 String   @id @db.Uuid
   firmId             String   @db.Uuid
   clientId           String   @db.Uuid
@@ -12084,6 +12088,25 @@ model AuditSampleResult {
   tester User @relation(fields:[testedBy],references:[id],onDelete:Restrict,onUpdate:NoAction)
   @@unique([itemId,revision],map:"audit_sample_result_revision_key")
 }
+/// The exact version of a working paper behind a finding.
+model AuditFindingPaper {
+  id String @id @db.Uuid
+  firmId String @db.Uuid
+  clientId String @db.Uuid
+  engagementId String @db.Uuid
+  findingId String @db.Uuid
+  procedureId String @db.Uuid
+  revision Int
+  linkedBy String @db.Uuid
+  linkedAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  finding NativeAuditFinding @relation(fields:[firmId,clientId,engagementId,findingId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"audit_finding_paper_finding_fkey")
+  procedure AuditWorkprogramProcedure @relation(fields:[firmId,clientId,engagementId,procedureId],references:[firmId,clientId,engagementId,id],onDelete:Restrict,onUpdate:NoAction,map:"audit_finding_paper_procedure_fkey")
+  version AuditWorkprogramProcedureEvent @relation(fields:[procedureId,revision],references:[procedureId,revision],onDelete:Restrict,onUpdate:NoAction,map:"audit_finding_paper_version_fkey")
+  linker User @relation(fields:[linkedBy],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  @@unique([findingId,procedureId,revision],map:"audit_finding_paper_once")
+  @@index([firmId,clientId,engagementId,findingId],map:"audit_finding_paper_engagement")
+}
+
 model AuditSampleDecision {
   id String @id @db.Uuid
   firmId String @db.Uuid

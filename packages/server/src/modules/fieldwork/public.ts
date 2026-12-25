@@ -35,3 +35,4 @@ export { checkedRepresentation, confirmationResults, sharedManagementLetter } fr
 export { memorandumSummary, type MemorandumSection } from './memorandum-summary.js';
 export { accountingMenu } from './accounting-menu.js';
 export { packageScope as accountingPreparationScope } from './package-inputs.js';
+export { periodLifecycle } from './client-period-lifecycle.js';
