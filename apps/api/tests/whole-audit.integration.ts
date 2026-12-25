@@ -305,6 +305,25 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
     // The signed letter goes through the virus scan too.
     scanner = await virusScanner();
 
+    // The menu names a page exactly when it opens for that person. The library and the group accounts open for everybody and have an entry once they hold something.
+    const pages: Record<string, string> = { portfolio: 'portfolio', 'my-work': 'work/tasks?view=MY_TASKS', leads: 'leads', pipeline: 'pipeline', resources: 'practice/resources',
+      accounting: 'accounting/clients', mappings: 'accounting/mappings', adjustments: 'accounting/journals', differences: 'accounting/differences', evidence: 'accounting/evidence',
+      'fx-policies': 'accounting/currency-configuration', 'fx-remeasurement': 'accounting/remeasurement', reviews: 'accounting/reviews/page',
+      'quality-reviews': 'quality-reviews', 'roll-forward': 'accounting/period-maintenance', restatements: 'accounting/period-maintenance', time: 'practice/time', 'firm-ledger': 'finance',
+      'firm-books': 'finance/books', 'firm-invoices': 'finance/invoices', 'fee-settlements': 'finance/fee-agreements', analytics: 'practice/analytics?from=2027-01-01&to=2027-01-31', 'program-library': 'audit/library?view=library',
+      settings: 'settings', administration: 'administration/overview', 'users-access': 'administration/access', microsoft365: 'administration/microsoft365', operations: 'operations' };
+    const menus: Record<string, string[]> = {}, wrong: string[] = [];
+    for (const [name, person] of Object.entries({ partner, manager, senior, associate, administrator, finance })) {
+      const { destinations } = await read(person, 'workspace-availability'), opens: string[] = [];
+      for (const [entry, path] of Object.entries(pages)) if ((await person.get(path)).status === 200) opens.push(entry);
+      menus[name] = destinations.filter((entry: string) => !['technical-library', 'consolidation'].includes(entry)).sort();
+      wrong.push(...menus[name]!.filter(entry => !opens.includes(entry)).map(entry => `${name}: ${entry} is in the menu and does not open`),
+        ...opens.filter(entry => !menus[name]!.includes(entry)).map(entry => `${name}: ${entry} opens and is not in the menu`));
+    }
+    assert.deepEqual(wrong, []);
+    assert.ok(['leads', 'pipeline', 'resources', 'settings'].every(entry => menus.partner!.includes(entry)), String(menus.partner));
+    assert.ok(['accounting', 'my-work', 'portfolio', 'time'].every(entry => menus.senior!.includes(entry)), String(menus.senior));
+
     // The manager adds a task on the engagement page and gives it to the senior, who finds it under My work and completes it.
     { const { page, problems } = desk.manager, title = 'Agree the closing meeting';
       await visit(page, `app/${e}`);
@@ -605,6 +624,11 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
     assert.notEqual((await contact.post(`/requests/${requested}/uploads`, { requestId: randomUUID(), fileName: 'late.pdf', contentType: 'application/pdf', byteCount: String(late.length), sha256: createHash('sha256').update(late).digest('hex') })).status, 200);
     assert.notEqual((await senior.post(samples, { ...asPlanned, digest: repeated.digest, reviewed: true })).status, 200);
     assert.equal(await db.nativePbcPdfUpload.count(), 2);
+
+    // The activity trail of the file names people and never shows an internal number.
+    const { trail } = await read(partner, `${e}/completion`);
+    assert.ok(trail.some((row: { actor: string }) => row.actor === 'Pat Partner'), JSON.stringify(trail[0]));
+    assert.ok(trail.every((row: { actor: string }) => !/^[0-9a-f-]{36}$/.test(row.actor)));
 
     // The client collects the final documents. After the file is closed they are gone from the portal.
     { const { page } = desk.client;

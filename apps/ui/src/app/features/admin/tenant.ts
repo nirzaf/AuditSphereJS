@@ -27,7 +27,7 @@ type MailEvidenceWorkspaceOverride = { actorKey: string; workspace: ReturnType<t
       <dl class="facts"><dt>Connection</dt><dd><audit-status [value]="w.workspace.connection.connectionState ?? 'NOT_PREPARED'" /></dd>
         <dt>Consent</dt><dd><audit-status [value]="w.workspace.connection.consentState ?? 'NOT_VERIFIED'" /></dd>
         <dt>Latest attempt</dt><dd>{{ w.workspace.connection.lastAttemptState ?? 'None' }} · {{ w.workspace.connection.lastAttemptAt ?? 'Not attempted' }}</dd>
-        <dt>Directory verification</dt><dd>{{ w.workspace.connection.directoryCapabilityState }} · {{ w.workspace.connection.directoryLastCheckedAt ?? 'Not observed' }}</dd></dl>
+        <dt>Directory verification</dt><dd>{{ w.workspace.connection.directoryCapabilityState | codeLabel }} · {{ w.workspace.connection.directoryLastCheckedAt ?? 'Not observed' }}</dd></dl>
       @if(w.workspace.consentingAdministrator; as a) { <h3>Verified consenting identity</h3><p>Tenant {{ a.tenantId }} · object {{ a.objectId }} · {{ a.verifiedAt }}</p> }
       <p>AuditSphere never asks for a Microsoft password. The deployment supplies approved credentials privately; the browser receives none.</p>
       @if (!w.workspace.connection.connectionState && w.preparationConfigured && w.workspace.connection.draftId && w.configuredTenantId) {
@@ -35,7 +35,7 @@ type MailEvidenceWorkspaceOverride = { actorKey: string; workspace: ReturnType<t
         <label><input type="checkbox" [formControl]="prepareReviewed" /> I reviewed the configured tenant and want to prepare this connection.</label>
         <button matButton="filled" (click)="prepare()" [disabled]="!prepareReviewed.value || busy() || uncertain()">Prepare tenant connection</button>
       }
-      @if (!w.consentConfigured) { <p role="status">BLOCKED_EXTERNAL: configure the separately approved consent identity and fixed callback. A Microsoft tenant administrator must grant its documented permissions.</p> }
+      @if (!w.consentConfigured) { <p role="status">Configure the separately approved consent identity and fixed callback. A Microsoft tenant administrator must grant its documented permissions.</p> }
       @else if(!w.workspace.connection.draftId || !w.workspace.connection.connectionState) { <p role="status">The installation administrator must prepare a tenant setup revision before consent can begin.</p> }
       @else {
         <form [formGroup]="form" (ngSubmit)="connect()"><label><input type="checkbox" formControlName="reviewed" /> I reviewed the configured tenant and requested capability permissions.</label>

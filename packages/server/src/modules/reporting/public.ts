@@ -38,3 +38,4 @@ export { eqrSigningEvidence } from './eqr-applicability.js';
 export { confirmationOpinionBlocker } from './confirmation-opinion.js';
 export { componentReviewDecision } from './final-statement-export.js';
 export { reviewedPackageLines } from './component-balances.js';
+export { reviewScope as packageReviewScope } from './package-review-queue.js';

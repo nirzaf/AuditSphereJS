@@ -43,6 +43,9 @@ async function mappingAccess(tx: Tx, actor: StaffSessionActor, clientId?: string
   return new Map(readable?.engagements.filter(e => permitted.has(e.id)).map(e => [e.id, e]));
 }
 
+/** Whether the list of mappings opens for this person. */
+export const mappingReader = async (actor: StaffSessionActor) => (await mappingAccess(db, actor)).size > 0;
+
 export async function mappingRecords(actor: StaffSessionActor) {
   await requireStaffSession(db, actor);
   const access = await mappingAccess(db, actor);

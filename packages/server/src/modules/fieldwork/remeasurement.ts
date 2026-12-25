@@ -94,7 +94,7 @@ const retainedItems = z.array(z.strictObject({
   AppliedRate: money, RemeasuredAmount: money, ForeignExchangeAdjustment: money, RoundingAdjustment: money,
 })).min(1).max(500);
 
-async function visible(actor: Actor) {
+export async function remeasurementAccess(actor: Actor) {
   if (!actor.staff) throw denied();
   const now = new Date();
   const [read, manage, post] = await Promise.all([
@@ -109,7 +109,7 @@ async function visible(actor: Actor) {
 }
 
 export async function remeasurementWorkspace(actor: Actor) {
-  const engagements = await visible(actor);
+  const engagements = await remeasurementAccess(actor);
   const byClient = new Map<string, typeof engagements>();
   for (const e of engagements) {
     const group = byClient.get(e.clientId) ?? [];
@@ -130,7 +130,7 @@ export async function remeasurementWorkspace(actor: Actor) {
     select: { id: true, createdAt: true, decision: { select: { status: true } },
       period: { select: { periodCode: true, client: { select: { name: true, legalName: true } } } } },
     orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: 50 });
-  if ((await visible(actor)).map(e => e.id).join() !== ids.join()) throw denied();
+  if ((await remeasurementAccess(actor)).map(e => e.id).join() !== ids.join()) throw denied();
   return { contexts, history: history.map(h => ({ id: h.id, createdAt: h.createdAt, status: h.decision?.status ?? 'SUBMITTED',
     clientName: h.period.client.legalName ?? h.period.client.name, periodCode: h.period.periodCode })) };
 }

@@ -100,7 +100,7 @@ type PendingBillingCommand = { requestId: string; url: string; body: Record<stri
           <thead><tr><th scope="col">Description</th><th scope="col" class="number">Quantity</th><th scope="col" class="number">Unit price</th><th scope="col" class="number">Total</th></tr></thead>
           <tbody>@for (l of i.lines; track $index) { <tr><td><span>{{ l.description }}</span>
             @if (l.source; as source) {
-              <details><summary>Source evidence · {{ source.kind }}</summary><p>{{ source.message }}</p>
+              <details><summary>Source evidence · {{ source.kind | codeLabel }}</summary><p>{{ source.message }}</p>
                 @if (source.sourceId) { <p>Source <code>{{ source.sourceId }}</code> · billed revision {{ source.sourceRevision }}</p> }
                 @if (source.workDate) { <p>Work date {{ source.workDate }} · {{ source.durationMinutes }} minutes</p> }
                 @if (source.feeAgreementId) { <a [routerLink]="['/app/finance/fee-agreements', source.feeAgreementId]">Open exact fee settlement</a> }

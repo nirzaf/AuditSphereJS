@@ -76,7 +76,7 @@ type FirmReceivablesAgingReport = ReturnType<typeof decodeReceivablesAging>;
             <td>{{ row.dueDate ?? 'Undated · review terms' }}</td><td class="number">{{ row.originalAmount | money }} {{ row.currency }}</td>
             <td class="number">{{ row.appliedReceipts | money }}</td><td class="number">{{ row.reversedReceipts | money }}</td><td class="number">{{ row.appliedCredits | money }}</td>
             <td class="number"><strong>{{ row.outstanding | money }} {{ row.currency }}</strong></td>
-            <td>{{ row.daysOverdue ?? '—' }}</td><td><audit-status [value]="row.bucket" /><small>Terms: {{ row.paymentTermsStatus }}</small></td>
+            <td>{{ row.daysOverdue ?? '—' }}</td><td><audit-status [value]="row.bucket" /><small>Terms: {{ row.paymentTermsStatus | codeLabel }}</small></td>
             <td>@for (recipient of row.financeRecipients; track recipient) { <div>{{ recipient }}</div> } @empty { <span>Finance contact not recorded</span> }</td>
           </tr> } @empty { <tr><td colspan="12">No posted firm invoices exist for this report date.</td></tr> }</tbody>
         </table></div>

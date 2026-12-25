@@ -422,9 +422,9 @@
     </section>
   }
   <section class="panel" aria-label="Journal revision timeline">
-    <h2>Retained native revision history</h2>
+    <h2>Retained revision history</h2>
     <p>
-      This timeline contains observed native command evidence. Earlier legacy actions without
+      This timeline contains observed command evidence. Earlier legacy actions without
       retained events are not reconstructed or claimed as audited history.
     </p>
     @for (h of j.history; track h.id) {
@@ -450,7 +450,7 @@
         }
       </article>
     } @empty {
-      <p>No native command evidence has been retained for this journal.</p>
+      <p>No command evidence has been retained for this journal.</p>
     }
     <nav aria-label="Journal history pages" class="actions">
       <button

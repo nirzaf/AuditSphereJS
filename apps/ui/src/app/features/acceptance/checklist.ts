@@ -1,3 +1,4 @@
+import { CodeLabelPipe } from '../../core/ui';
 import {
   Component,
   DestroyRef,
@@ -63,7 +64,7 @@ export function supportedEvidence(file: File): boolean {
 }
 @Component({
   selector: 'audit-acceptance-checklist',
-  imports: [RouterLink, FormField, MatButtonModule, MatProgressBarModule, AssessmentCommandEditor],
+  imports: [RouterLink, FormField, MatButtonModule, MatProgressBarModule, AssessmentCommandEditor, CodeLabelPipe],
   templateUrl: './checklist.html',
   styleUrl: './checklist.scss',
 })

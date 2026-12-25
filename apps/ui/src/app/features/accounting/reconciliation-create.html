@@ -1,6 +1,6 @@
 <a [routerLink]="['/app/engagements',id()]">← Back to engagement</a>
 <audit-page-header title="Prepare reconciliation" eyebrow="Reviewed accounting evidence"
-  description="Generic TB/GL source-only reconciliation is blocked until a distinct independently evidenced control population can be selected. Native AR/AP and typed bank workflows remain separately available." />
+  description="Generic TB/GL source-only reconciliation is blocked until a distinct independently evidenced control population can be selected. AR/AP and typed bank workflows remain separately available." />
 <button matButton="outlined" type="button" (click)="refresh()" [disabled]="busy()">Refresh source context</button>
 <audit-state [loading]="context.loading()" [error]="context.error()" label="reconciliation sources" />
 @if(message()){<p role="status">{{message()}}</p>}
@@ -15,7 +15,7 @@
   <audit-state [loading]="state.loading()" [error]="state.error()" label="selected reconciliation source" />
   @if(state.data();as s){
     <section class="panel"><h2>Current source and period</h2><p>{{s.periodCode}} · {{s.currency}} · {{s.basis}} · generation {{s.inputGeneration}}</p>
-      <dl><dt>Source type</dt><dd>{{s.sourceKind}}</dd><dt>Exact source digest</dt><dd class="digest">{{s.sourceHash}}</dd>
+      <dl><dt>Source type</dt><dd>{{s.sourceKind | codeLabel}}</dd><dt>Exact source digest</dt><dd class="digest">{{s.sourceHash}}</dd>
         <dt>Reporting book</dt><dd>{{s.bookId??'No book assigned'}}</dd><dt>Client / engagement</dt><dd>{{s.clientName}} · {{s.engagementName}}</dd></dl>
       @if(s.blockers.length){<h3>Preparation blocked</h3><ul>@for(b of s.blockers;track b){<li>{{b}}</li>}</ul>}
     </section>

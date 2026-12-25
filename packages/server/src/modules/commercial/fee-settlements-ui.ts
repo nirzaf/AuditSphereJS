@@ -44,7 +44,7 @@ const reconciliation = () => refuse('gate.blocked', RECONCILIATION);
 const clientFinance = (actor: StaffSessionActor, clientId: string, client: Client = db) => financeAuthority(actor, 'BILLING', clientId, client);
 
 /** Source ResolveFinanceScopeAsync: firm-wide finance authority, else every client a current finance grant names and authorizes. */
-async function financeScope(actor: StaffSessionActor, client: Client = db): Promise<FinanceScope> {
+export async function financeScope(actor: StaffSessionActor, client: Client = db): Promise<FinanceScope> {
   if (await financeAuthority(actor, 'BILLING', null, client)) return { firmWide: true };
   const at = new Date();
   const grants = await client.roleGrant.findMany({

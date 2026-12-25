@@ -49,7 +49,7 @@ const sameIdentity = (a: Identity, b: { tenantId: string; objectId: string }) =>
     <audit-state [loading]="settings.loading()" [error]="settings.error()" label="directory configuration" />
     @if (settings.data(); as w) {
       @if (parentAccess() === null) { <p role="status">Current firm access is loading or unavailable. Directory actions are blocked.</p> }
-      @else if (!w.directoryConfigured || !w.configuredTenantId) { <p role="status">BLOCKED_EXTERNAL: configure the separately consented directory reader before searching Microsoft identities.</p> }
+      @else if (!w.directoryConfigured || !w.configuredTenantId) { <p role="status">Configure the separately consented directory reader before searching Microsoft identities.</p> }
       @else {
         <form [formGroup]="form" (ngSubmit)="search(false)"><label for="directory-prefix">Display name or user principal name prefix</label><input id="directory-prefix" formControlName="prefix" maxlength="80" />
           <label for="directory-domain">Domain filter (optional)</label><input id="directory-domain" formControlName="domain" maxlength="253" />

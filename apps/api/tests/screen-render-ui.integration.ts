@@ -121,6 +121,11 @@ async function renderScreens(origin: string, browser: UiBrowser, sessions: Sessi
       await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => undefined);
       try { await page.locator('mat-progress-bar[mode="indeterminate"]').first().waitFor({ state: 'detached', timeout: 15_000 }); }
       catch { problems.push('still loading after 15 s'); }
+      // People read words. A stored code on a page is a mistake, except where an administrator copies it.
+      if (!CODES_ALLOWED.has(route.path)) {
+        const codes = await page.evaluate(() => (document.querySelector('main') ?? document.body).innerText.match(/\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/g) ?? []);
+        if (codes.length) problems.push(`stored codes on the page: ${[...new Set(codes)].join(', ')}`);
+      }
       if (route.path === 'app/audit/library') {
         if (!await page.getByRole('heading', { name: 'No library version', exact: true }).isVisible())
           problems.push('missing empty library state');
@@ -208,6 +213,9 @@ function syntheticPdf(label: string) {
     `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${length}\n%%EOF\n`);
   return Buffer.from(parts.join(''), 'ascii');
 }
+
+/** The folder template names its placeholders. */
+const CODES_ALLOWED = new Set(['app/administration/microsoft365/tenant-connection', 'app/administration/microsoft365']);
 
 test('ported Angular screens render against a seeded fixture for the role that may use them', { timeout: 900_000 }, async () => {
   const container = await new PostgreSqlContainer('postgres:18.6').withDatabase('auditsphere_screens').withUsername('test_owner').withPassword(randomBytes(24).toString('hex')).start();

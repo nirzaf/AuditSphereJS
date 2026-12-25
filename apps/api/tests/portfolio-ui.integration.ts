@@ -85,10 +85,13 @@ test('the ported UI portfolio and workspace availability show only the current r
     const cookie = `auditsphere_session=${jar.get('auditsphere_session')}; XSRF-TOKEN=${jar.get('XSRF-TOKEN')}`;
     const get = (path: string) => fetch(`${origin}${path}`, { headers: { cookie } });
 
+    // This suite follows the entries of the portfolio itself. The whole-audit suite compares every other entry with its page.
+    const OWN = ['portfolio', 'my-work', 'quality-reviews', 'settings'];
+    const available = async (reply: Response) => { const view = await reply.json(); return { ...view, destinations: view.destinations.filter((entry: string) => OWN.includes(entry)) }; };
     // No readable engagement yet: no destinations, and the portfolio read is refused.
     const empty = await get('/api/ui/workspace-availability');
     assert.equal(empty.status, 200);
-    assert.deepEqual({ ...(await empty.json()), validForMs: 0 }, { userId: fixtureUser, firmId, generation: '0', staff: true, nativeTasks: 'not_authorized', destinations: [], tasks: 'not_enabled', reviews: 'not_enabled', templates: 'not_enabled', validForMs: 0 });
+    assert.deepEqual({ ...(await available(empty)), validForMs: 0 }, { userId: fixtureUser, firmId, generation: '0', staff: true, nativeTasks: 'not_authorized', destinations: [], tasks: 'not_enabled', reviews: 'not_enabled', templates: 'not_enabled', validForMs: 0 });
     const denied = await get('/api/ui/portfolio/workspace');
     assert.equal(denied.status, 403);
     assert.deepEqual(await denied.json(), { code: 'scope.denied', message: 'Access unavailable.' });
@@ -101,7 +104,7 @@ test('the ported UI portfolio and workspace availability show only the current r
 
     const availability = await get('/api/ui/workspace-availability');
     assert.equal(availability.headers.get('cache-control'), 'no-store');
-    const view = await availability.json();
+    const view = await available(availability);
     assert.deepEqual(view.destinations, ['portfolio']);
     assert.ok(view.validForMs >= 1 && view.validForMs <= 12_000, 'availability never outlives the earliest expiring grant');
 
@@ -260,16 +263,16 @@ test('the ported UI portfolio and workspace availability show only the current r
     const deniedClientPage = await get('/api/ui/portfolio');
     assert.equal(deniedClientPage.status, 403);
     assert.equal((await deniedClientPage.json()).code, 'scope.denied');
-    assert.deepEqual((await (await get('/api/ui/workspace-availability')).json()).destinations, []);
+    assert.deepEqual((await available(await get('/api/ui/workspace-availability'))).destinations, []);
     // R23-D09: the quality partner has no engagement, so their page is a destination of its own while the grant lasts.
     const decide = await db.roleGrant.create({ data: { userId: fixtureUser, capability: 'EQR_DECIDE', firmId, grantedBy: fixtureUser, reason: 'fixture', expiresAt: new Date(Date.now() + 9_000) } });
-    assert.deepEqual((await (await get('/api/ui/workspace-availability')).json()).destinations, [], 'the grant alone is not enough without partner grade');
+    assert.deepEqual((await available(await get('/api/ui/workspace-availability'))).destinations, [], 'the grant alone is not enough without partner grade');
     await db.user.update({ where: { id: fixtureUser }, data: { role: 'APPROVER' } });
-    const quality = await (await get('/api/ui/workspace-availability')).json();
+    const quality = await available(await get('/api/ui/workspace-availability'));
     assert.deepEqual([quality.destinations, quality.validForMs <= 9_000], [['quality-reviews', 'settings'], true]);
     await db.roleGrant.update({ where: { id: decide.id }, data: { revokedAt: new Date(), revokedBy: fixtureUser } });
     await db.user.update({ where: { id: fixtureUser }, data: { role: 'PREPARER' } });
-    assert.deepEqual((await (await get('/api/ui/workspace-availability')).json()).destinations, []);
+    assert.deepEqual((await available(await get('/api/ui/workspace-availability'))).destinations, []);
 
     if (process.env.RUN_NATIVE_PORTFOLIO_BROWSER === '1') {
       // All expiry and revocation assertions are finished. Restore only the three synthetic scopes used in the browser.

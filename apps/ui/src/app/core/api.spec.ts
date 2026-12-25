@@ -65,6 +65,16 @@ describe('API session and unknown outcome fences', () => {
       message: 'That library code already exists. Choose another code or open the entry to prepare a new version.',
     });
   });
+  it('shows the reason of a condition that is not met, without the marker for outside services', async () => {
+    const api = TestBed.inject(Api), http = TestBed.inject(HttpTestingController);
+    for (const [code, message, shown] of [['gate.blocked', 'One confirmation is still open.', 'One confirmation is still open.'],
+      ['external.unconfigured', 'BLOCKED_EXTERNAL: No Microsoft 365 tenant is configured for this firm.', 'No Microsoft 365 tenant is configured for this firm.'],
+      ['gate.blocked', '', 'The request was not accepted. Check the current state before continuing.']] as const) {
+      const request = api.command('/api/ui/example', {});
+      http.expectOne('/api/ui/example').flush({ code, message }, { status: 409, statusText: 'Conflict' });
+      expect(await request).toMatchObject({ ok: false, unknown: false, message: shown });
+    }
+  });
   it.each([
     ['idempotency.conflict', 'This request identity has already been used. Check the original request\'s receipt or persisted state before continuing.'],
     ['revision.stale', 'This record changed since you loaded it. Refresh and review the current revision.'],

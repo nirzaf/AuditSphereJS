@@ -32,7 +32,7 @@ const ADMIN_ACCESS_UNAVAILABLE = 'Operations is limited to firm-wide AuditSphere
     <audit-state [loading]="ops.loading()" [error]="ops.error()" label="the durable operation ledger" />
     @if (ops.data(); as o) {
       <section class="panel" aria-labelledby="operating-mode-heading"><h2 id="operating-mode-heading">Firm operating mode</h2>
-        <p><strong>{{ o.operatingMode }}</strong></p>
+        <p><strong>{{ o.operatingMode | codeLabel }}</strong></p>
         <p><small>Only classification codes and durable state are shown here; payloads, request bytes and lease owner identities stay hidden. Re-arming repeats guarded validation. Cancellation is limited to queued work without a worker lease.</small></p></section>
       @if (o.operatingMode === 'RECOVERY_QUARANTINE') {
         <section class="panel" role="alert"><h2>Recovery quarantine active</h2><p>Firm operating mode is quarantined. Side effects and operations are fenced until authorized recovery is lifted.</p>

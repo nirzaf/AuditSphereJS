@@ -1,7 +1,7 @@
 <audit-page-header
-  title="Native general ledger source"
+  title="General ledger source"
   eyebrow="Client accounting"
-  description="Retain actual native posting rows pinned to an independently accepted native trial balance. Sealing does not supply independent GL acceptance or completeness."
+  description="Retain actual posting rows pinned to an independently accepted trial balance. Sealing does not supply independent GL acceptance or completeness."
 />
 <p><a matButton routerLink="/app/accounting">Client accounting workspace</a></p>
 @if (!clientId() || (!datasetId() && !importBatchId())) {
@@ -10,7 +10,7 @@
 <audit-state
   [loading]="trialBalance.loading() || source.loading()"
   [error]="trialBalance.error() || source.error()"
-  label="native ledger source"
+  label="ledger source"
 />
 @if (message()) {
   <p role="status" aria-live="polite">{{ message() }}</p>
@@ -18,7 +18,7 @@
 @if (trialBalance.data(); as tb) {
   @if (!displaySource()) {
     <section class="panel" aria-labelledby="native-gl-intent-heading">
-      <h2 id="native-gl-intent-heading">Actual retained native trial balance</h2>
+      <h2 id="native-gl-intent-heading">Actual retained trial balance</h2>
       <dl>
         <dt>Client / engagement / period</dt>
         <dd>{{ tb.clientId }} / {{ tb.engagementId }} / {{ tb.periodId }}</dd>
@@ -27,17 +27,17 @@
           {{ tb.datasetId }} / <code>{{ tb.sourceIdentityHash }}</code>
         </dd>
         <dt>Cutoff / legal entity / book scope</dt>
-        <dd>{{ tb.asOfDate }} / {{ tb.legalEntityKey }} / {{ tb.bookScope }}</dd>
+        <dd>{{ tb.asOfDate }} / {{ tb.legalEntityKey }} / Whole period ledger, no reporting book</dd>
       </dl>
       <p>
         <a
           matButton
           [routerLink]="['/app/accounting/clients', tb.clientId, 'native-sources', tb.datasetId]"
-          >Inspect retained native trial balance</a
+          >Inspect retained trial balance</a
         >
       </p>
       <p>
-        Origin: NATIVE_LEDGER. This source is generated from actual posted native journal identities
+        This source is generated from actual posted journal identities
         and retained opening evidence, not an uploaded file. Current independent TB acceptance is
         checked by the server.
       </p>
@@ -54,7 +54,7 @@
       }
       <form (submit)="$event.preventDefault(); makePreview()">
         <fieldset [disabled]="busy() || uncertain() || blockedPending()">
-          <legend>Native GL source evidence</legend>
+          <legend>GL source evidence</legend>
           <label>Evidence reference <input [formField]="fields.evidenceReference" /></label>
         </fieldset>
         <label
@@ -64,12 +64,12 @@
             [disabled]="busy() || blockedPending()"
             (change)="wholePeriod.set($any($event.target).checked)"
           />
-          I explicitly selected this whole native period ledger with no reporting book and its
+          I explicitly selected this whole period ledger with no reporting book and its
           retained TB cutoff.</label
         >
         @if (!uncertain()) {
           <button matButton="filled" type="submit" [disabled]="!ready() || !!pending()">
-            Preview exact native GL rows
+            Preview exact GL rows
           </button>
         }
       </form>
@@ -78,13 +78,13 @@
 }
 @if (preview(); as p) {
   <section class="panel" aria-labelledby="native-gl-preview-heading">
-    <h2 id="native-gl-preview-heading">Review actual native GL population</h2>
+    <h2 id="native-gl-preview-heading">Review actual GL population</h2>
     <dl>
       <dt>Origin / currency / cutoff</dt>
       <dd>{{ p.originKind }} / {{ p.currency }} / {{ p.asOfDate }}</dd>
       <dt>Posting sequence</dt>
       <dd>{{ p.postingSequence }}</dd>
-      <dt>Native opening / manifest</dt>
+      <dt>Opening / manifest</dt>
       <dd>
         {{ p.nativeOpening.openingId }} / <code>{{ p.nativeOpening.manifestHash }}</code>
       </dd>
@@ -117,10 +117,10 @@
       Unknown manual/year-end flags stay unknown. Empty source user or system fields are
       unavailable; no classification or FX rate is inferred.
     </p>
-    <div class="table-scroll" tabindex="0" role="region" aria-label="Native GL exact preview rows">
+    <div class="table-scroll" tabindex="0" role="region" aria-label="GL exact preview rows">
       <table>
         <caption>
-          Actual native source rows ·
+          Actual source rows ·
           {{
             p.lineCount
           }}
@@ -171,7 +171,7 @@
       </table>
     </div>
     <mat-paginator
-      aria-label="Native GL source preview population pages"
+      aria-label="GL source preview population pages"
       [length]="p.lineCount"
       [pageIndex]="rowPage()"
       [pageSize]="100"
@@ -214,26 +214,26 @@
     }}</label
   >
   <button matButton="filled" [disabled]="!canSeal() || !reviewed()" (click)="seal()">
-    {{ uncertain() ? 'Retry exact reviewed GL seal request' : 'Seal native generated GL source' }}
+    {{ uncertain() ? 'Retry exact reviewed GL seal request' : 'Seal generated GL source' }}
   </button>
 }
 @if (displaySource(); as s) {
   <section class="panel" aria-labelledby="native-gl-retained-heading">
-    <h2 id="native-gl-retained-heading">Retained native generated GL source</h2>
+    <h2 id="native-gl-retained-heading">Retained generated GL source</h2>
     <dl>
       <dt>Origin / status</dt>
-      <dd>{{ s.originKind }} / {{ s.status }}</dd>
-      <dt>GL batch / native TB</dt>
+      <dd>{{ s.originKind | codeLabel }} / {{ s.status | codeLabel }}</dd>
+      <dt>GL batch / TB</dt>
       <dd>{{ s.importBatchId }} / {{ s.trialBalanceDatasetId }}</dd>
       <dt>Client / engagement / period</dt>
       <dd>{{ s.clientId }} / {{ s.engagementId }} / {{ s.periodId }}</dd>
       <dt>As of / entity / currency / scope</dt>
-      <dd>{{ s.asOfDate }} / {{ s.legalEntityKey }} / {{ s.currency }} / {{ s.bookScope }}</dd>
+      <dd>{{ s.asOfDate }} / {{ s.legalEntityKey }} / {{ s.currency }} / Whole period ledger, no reporting book</dd>
       <dt>Actual journals / lines / posting sequence</dt>
       <dd>{{ s.transactionCount }} / {{ s.lineCount }} / {{ s.postingSequence }}</dd>
       <dt>Exact debit / credit</dt>
       <dd>{{ s.totalDebit }} / {{ s.totalCredit }}</dd>
-      <dt>Native opening / manifest</dt>
+      <dt>Opening / manifest</dt>
       <dd>
         {{ s.nativeOpening.openingId }} / <code>{{ s.nativeOpening.manifestHash }}</code>
       </dd>
@@ -250,7 +250,7 @@
     </dl>
     <ul>
       @for (item of s.unavailableMetadata; track $index) {
-        <li>Unavailable: {{ item }}</li>
+        <li>Not available: {{ item | codeLabel }}</li>
       }
     </ul>
     @if (!s.isCurrent) {
@@ -265,7 +265,7 @@
       <a
         matButton
         [routerLink]="['/app/accounting/clients', s.clientId, 'native-gl-sources', s.importBatchId]"
-        >Open retained native GL source link</a
+        >Open retained GL source link</a
       >
       <a
         matButton
@@ -275,7 +275,7 @@
           'native-sources',
           s.trialBalanceDatasetId,
         ]"
-        >Retained native trial balance</a
+        >Retained trial balance</a
       >
       @if (s.isCurrent) {
         <a matButton [routerLink]="['/app/accounting/gl-sources', s.importBatchId, 'acceptance']"
@@ -294,4 +294,4 @@
     </button>
   </section>
 }
-<button matButton [disabled]="busy()" (click)="refresh()">Refresh native GL source context</button>
+<button matButton [disabled]="busy()" (click)="refresh()">Refresh GL source context</button>

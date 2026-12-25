@@ -5,6 +5,8 @@ Newest first. Nothing here was deployed by the project. Installing a release is 
 
 ## 2026-12-25
 
+- **The menu shows every area you can work in:** clients and leads, resources, accounting, group accounts, reviews, finance and time, the libraries
+  and administration. Before, most pages could only be reached through a link or their address.
 - **Tasks work on screen.** My work shows your tasks at once. On a task you complete it, give it to somebody else, change the due date, pause,
   cancel or reopen it, and read its history. Managers add tasks on the engagement page.
 - **Tasks with a condition:** a template step such as "only for listed clients" becomes a task. If it does not apply, one manager cancels it
@@ -12,6 +14,8 @@ Newest first. Nothing here was deployed by the project. Installing a release is 
 - **Setup check:** `bun run setup:check` tries every service that the settings name and says in plain words what to repair. A wrong
   configuration is reported completely, not one error at a time. `bun run setup` prepares a local installation in one step.
 - The Administration page starts with what needs attention.
+- When something is refused, the page says which condition is missing. Pages show words instead of internal codes, and the activity trail of a
+  file names people.
 
 Migration `202612250001` lets conditional steps become tasks. An earlier release still reads the data, but refuses such plans.
 

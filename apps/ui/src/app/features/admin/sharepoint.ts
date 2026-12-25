@@ -35,7 +35,7 @@ import { currentVerification, editableResource, selectedResources } from './shar
             <button matButton="filled" [disabled]="resourceForm.invalid || busy() || uncertain()">Save resource draft</button>
           } @else { <p>Active or protected configurations cannot be edited in place. A replacement draft requires separate review.</p> }
         </form>
-        @if(!w.probeConfigured) { <p role="status">BLOCKED_EXTERNAL: configure the approved Sites.Selected credential and an unrelated synthetic site on the server. A Microsoft SharePoint administrator must grant the exact selected site.</p> }
+        @if(!w.probeConfigured) { <p role="status">Configure the approved Sites.Selected credential and an unrelated synthetic site on the server. A Microsoft SharePoint administrator must grant the exact selected site.</p> }
         <label><input type="checkbox" [formControl]="verifyReviewed" /> I reviewed the saved resource revision and want the exact resource and unrelated-site denial checks.</label>
         <button matButton="outlined" (click)="verify()" [disabled]="!canVerify() || !verifyReviewed.value || busy() || uncertain()">Verify selected-site boundary</button>
         <h3>Activate the reviewed workspace</h3>

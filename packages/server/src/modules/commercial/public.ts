@@ -47,3 +47,4 @@ export { currentPortalTerms, portalTermsKnown } from './portal-terms.js';
 export { portalContactTerms, requireNativePortalTerms, type AcceptedPortalTerms } from './native-portal-first-sign-in.js';
 export { engagementLetterTermsState, planningProposal, planningReceiptedService } from './engagement-letter-terms-ui.js';
 export { detectDuplicateClients, proposeClientMerge, decideClientMerge, getClientMergeLineage } from './client-merge.js';
+export { commercialMenu } from './commercial-menu.js';

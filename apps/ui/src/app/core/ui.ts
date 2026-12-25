@@ -17,6 +17,9 @@ export function utcMinute(ms: number): string {
 /** A stored status, role or reason code in plain words: NOT_VERIFIED → "Not verified"; RelationshipManager → "Relationship Manager". */
 export function codeLabel(value: string | null | undefined): string {
   if (!value) return '—';
+  if (value.includes(' · ')) return value.split(' · ').map(codeLabel).join(' · ');
+  // How a record is stored says nothing to the reader.
+  value = value.replace(/^NATIVE_(?=[A-Z])/, '');
   if (/^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$/.test(value) && value.length > 1) {
     const words = value.toLowerCase().replace(/_/g, ' ');
     return words.charAt(0).toUpperCase() + words.slice(1);

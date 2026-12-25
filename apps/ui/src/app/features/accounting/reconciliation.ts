@@ -56,7 +56,7 @@ export function decodeReconciliation(raw: unknown, path = 'response') {
       </section>
       @if (r.blockers.length) { <section class="panel" role="status"><h2>Evidence reuse blocked</h2><ul>@for (b of r.blockers; track b) { <li>{{ b }}</li> }</ul></section> }
       <section class="panel"><h2>Retained source and current source</h2>
-        <dl><dt>Source kind</dt><dd>{{ r.sourceKind }}</dd><dt>Retained source digest</dt><dd class="digest">{{ r.sourceHash ?? 'Not retained' }}</dd>
+        <dl><dt>Source kind</dt><dd>{{ r.sourceKind | codeLabel }}</dd><dt>Retained source digest</dt><dd class="digest">{{ r.sourceHash ?? 'Not retained' }}</dd>
           <dt>Current exact source digest</dt><dd class="digest">{{ r.currentSourceHash ?? 'Unavailable' }}</dd>
           <dt>Input generation</dt><dd>{{ r.inputGeneration }} retained / {{ r.currentGeneration ?? 'Unavailable' }} current</dd>
           <dt>Selected ageing policy</dt><dd>{{ r.agingBasis || 'Not applicable' }} · {{ r.agingBucketRuleVersion || 'Not applicable' }}</dd></dl>

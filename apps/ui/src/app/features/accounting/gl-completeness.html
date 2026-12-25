@@ -65,13 +65,13 @@
     </dl>
     @if (w.context.nativeOpening; as opening) {
       <p>
-        Whole native period ledger · no reporting book. Opening evidence is inherited from this
-        actual retained native source, not an imported opening TB.
+        Whole period ledger · no reporting book. Opening evidence is inherited from this
+        actual retained source, not an imported opening TB.
       </p>
       <dl>
-        <dt>Inherited native opening</dt>
+        <dt>Inherited opening</dt>
         <dd>{{ opening.openingId }}</dd>
-        <dt>Native opening manifest hash</dt>
+        <dt>Opening manifest hash</dt>
         <dd>{{ opening.manifestHash }}</dd>
       </dl>
     }
@@ -167,7 +167,7 @@
         <dt>Closing TB / digest</dt>
         <dd>{{ p.closing.id }} · {{ p.closing.sourceHash }}</dd>
         @if (p.context.nativeOpening; as opening) {
-          <dt>Inherited native opening / manifest</dt>
+          <dt>Inherited opening / manifest</dt>
           <dd>{{ opening.openingId }} · {{ opening.manifestHash }}</dd>
         } @else {
           <dt>Opening TB / digest</dt>
@@ -243,7 +243,7 @@
         <dd>
           @if (r.bridge.calculationVersion === 1) {
             @if (r.context.source.originKind === 'NATIVE_LEDGER') {
-              Historical v1 native basis: inherited opening + GL movement − closing TB. Stored counts,
+              Historical v1 basis: inherited opening + GL movement − closing TB. Stored counts,
               hashes and review facts remain unchanged; this evidence cannot receive a new approval.
             } @else {
               Historical v1 external basis: GL movement − closing TB. Stored counts, hashes and review
@@ -256,7 +256,7 @@
         <dt>Closing TB / digest</dt>
         <dd>{{ r.bridge.trialBalanceDatasetId }} · {{ r.bridge.trialBalanceHash }}</dd>
         @if (r.context.nativeOpening; as opening) {
-          <dt>Inherited native opening / manifest</dt>
+          <dt>Inherited opening / manifest</dt>
           <dd>{{ opening.openingId }} · {{ opening.manifestHash }}</dd>
         } @else {
           <dt>Opening TB / digest</dt>

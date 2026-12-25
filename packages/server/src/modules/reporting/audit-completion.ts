@@ -1480,17 +1480,21 @@ export async function getAuditCompletionWorkspace(actorId: string, engagementId:
       ? ' Recording is unavailable because the signed report assembly window is closed or cannot be verified.' : '';
     const canDownload = canManageLetter && !!holdingLetter && !!engagement.periodStart && !!engagement.periodEnd &&
       engagement.periodStart <= engagement.periodEnd && verifiedHoldingNotice(engagement.id, holdingLetter, fw);
+    const people = new Map((await tx.user.findMany({
+      where: { id: { in: [...new Set([...releases.map(rel => rel.issuedByUserId), ...auditEvents.flatMap(ev => ev.actorId ? [ev.actorId] : [])])] } },
+      select: { id: true, displayName: true, email: true },
+    })).map(user => [user.id, user.displayName ?? user.email]));
     const locks = releases.map((rel) => ({
       id: rel.id,
       documentKey: 'PORTAL_UPLOADS_FROZEN',
-      lockedBy: rel.issuedByUserId,
+      lockedBy: people.get(rel.issuedByUserId) ?? rel.issuedByUserId,
       lockedAt: rel.portalUploadsFrozenAt.toISOString(),
     }));
 
     const trail = auditEvents.map((ev) => ({
       at: ev.createdAt.toISOString(),
       kind: ev.action,
-      actor: ev.actorId ?? engagement.id,
+      actor: ev.actorId ? people.get(ev.actorId) ?? 'Somebody else' : 'AuditSphere',
       description: ev.action.replace(/_/g, ' '),
       entityId: ev.id,
     }));

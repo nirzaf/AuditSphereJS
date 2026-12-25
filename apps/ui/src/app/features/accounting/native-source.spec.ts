@@ -103,7 +103,7 @@ describe('native trial balance source adapter', () => {
     seal.flush({ value: source }); await task; TestBed.tick(); f.detectChanges();
     expect(c.displaySource()?.datasetId).toBe(dataset);
     expect(f.nativeElement.textContent).toContain('not an uploaded file');
-    expect(f.nativeElement.textContent).toContain('Native GL completeness and period continuity');
+    expect(f.nativeElement.textContent).toContain('GL completeness and period continuity');
     http.expectNone('/api/ui/accounting/sources/' + dataset + '/acceptance');
   });
   it('does not send a seal after an immediate unreviewed field edit', async () => {

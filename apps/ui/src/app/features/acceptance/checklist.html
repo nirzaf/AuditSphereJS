@@ -70,7 +70,7 @@
     <section aria-label="Retained assessment receipt">
       <h2>Retained assessment receipt</h2>
       <p>
-        {{ r.kind }} · Evaluation {{ r.generation }} → {{ r.resultGeneration }} ·
+        {{ r.kind | codeLabel }} · Evaluation {{ r.generation }} → {{ r.resultGeneration }} ·
         {{ r.createdAt }}
       </p>
       <p>Request {{ r.requestId }} · Result {{ r.resourceId }}</p>
@@ -138,7 +138,7 @@
             {{ selected.decision === 'Pending' ? 'Decision pending' : 'Recorded decision' }}
           </h2>
           <p>
-            {{ selected.decision }} · Evaluation {{ selected.generation }} ·
+            {{ selected.decision | codeLabel }} · Evaluation {{ selected.generation }} ·
             {{ selected.serviceRoute }}
           </p>
           <p>
@@ -219,7 +219,7 @@
         }
       </section>
     }
-    <p>{{ checklist.path }} · Evaluation {{ checklist.generation }}</p>
+    <p>{{ checklist.path | codeLabel }} · Evaluation {{ checklist.generation }}</p>
     <p>
       Current decision: {{ checklist.currentDecision ?? 'Not recorded' }} · Prior decision:
       {{ checklist.priorDecision ?? 'None' }}
@@ -539,7 +539,7 @@
         id="assessment-action-review"
       >
         <h2>Review exact assessment action</h2>
-        <p>{{ p.fields.kind }} · Evaluation {{ p.fields.generation }} · {{ p.before.path }}</p>
+        <p>{{ p.fields.kind | codeLabel }} · Evaluation {{ p.fields.generation }} · {{ p.before.path | codeLabel }}</p>
         <p>{{ p.effect }}</p>
         <dl>
           @if (p.fields.questionCode) {

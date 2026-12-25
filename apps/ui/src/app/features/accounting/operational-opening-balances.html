@@ -6,9 +6,9 @@
       <option value="">Choose period</option>@for (period of periods(); track period.id) { <option [value]="period.id">{{ period.code }} · {{ period.start }} – {{ period.end }} · {{ period.currency }} · {{ period.status }}</option> }
     </select>
     @if (periodId) {
-      <p>Choose manual cutover entry or an exact accepted native predecessor for an existing successor period. This workflow does not create or activate a period.</p>
+      <p>Choose manual cutover entry or an exact accepted predecessor for an existing successor period. This workflow does not create or activate a period.</p>
       <button matButton type="button" [disabled]="busy() || successorBusy() || successorUncertain()" (click)="setSuccessorMode(false)">Manual opening entry</button>
-      <button matButton type="button" [disabled]="busy() || successorBusy() || successorUncertain()" (click)="setSuccessorMode(true)">Native predecessor opening</button>
+      <button matButton type="button" [disabled]="busy() || successorBusy() || successorUncertain()" (click)="setSuccessorMode(true)">Predecessor opening</button>
       @if (successorLoading()) { <p role="status">Loading scoped successor source and retained proof context…</p> }
       @if (successorMessage()) { <p role="status">{{ successorMessage() }}</p> }
       <button matButton type="button" [disabled]="busy() || successorBusy() || successorLoading()" (click)="loadSuccessorCatalog()">Refresh successor context and recover retained outcome</button>
@@ -71,15 +71,15 @@
     }
     @if (successorMode()) {
       <section aria-labelledby="native-successor-heading">
-        <h3 #successorHeading id="native-successor-heading" tabindex="-1">Exact native successor opening</h3>
-        <p>Only server-supported closed, independently accepted native sources are eligible. Unsupported source facts are shown as blockers; no balances, account treatment or period activation are inferred.</p>
+        <h3 #successorHeading id="native-successor-heading" tabindex="-1">Exact successor opening</h3>
+        <p>Only server-supported closed, independently accepted sources are eligible. Unsupported source facts are shown as blockers; no balances, account treatment or period activation are inferred.</p>
         @if (successorCatalog(); as catalog) {
           <p>Target revision {{ catalog.periodRevision }} · actual predecessor {{ catalog.priorPeriodCode ?? 'Not linked' }} · {{ catalog.priorPeriodStatus ?? 'Unavailable' }} · revision {{ catalog.priorPeriodRevision ?? 'Unavailable' }}</p>
           @if (catalog.blocker) { <p role="status">{{ catalog.blocker }}</p> }
           @if (!opening() && !successorPending()) {
             <fieldset [disabled]="busy() || successorBusy() || successorLoading() || successorUncertain() || !catalog.canPrepare">
               <legend>Explicit predecessor source selection</legend>
-              <label>Accepted native trial balance source
+              <label>Accepted trial balance source
                 <select [ngModel]="successorSourceId" (ngModelChange)="successorSourceId = $event; successorEdited()">
                   <option value="">Choose exact retained source</option>
                   @for (source of catalog.sources; track source.datasetId) { <option [value]="source.datasetId">{{ source.legalEntityKey }} · {{ source.datasetId }} · {{ source.validationStatus }} · {{ source.eligible ? 'Eligible for preview' : 'Blocked' }}</option> }
@@ -88,15 +88,15 @@
               @if (selectedSuccessor(); as source) {
                 <p>Source identity <code>{{ source.sourceIdentityHash }}</code> · engagement <code>{{ source.engagementId }}</code></p>
                 @if (source.blocker) { <p role="status">{{ source.blocker }}</p> }
-                <p><a [routerLink]="['/app/accounting/clients', clientId(), 'native-sources', source.datasetId]">Inspect exact retained native source</a></p>
+                <p><a [routerLink]="['/app/accounting/clients', clientId(), 'native-sources', source.datasetId]">Inspect exact retained source</a></p>
               }
               <p><label>Successor evidence reference <input [ngModel]="successorEvidence" (ngModelChange)="successorEvidence = $event; successorEdited()" maxlength="1000" /></label></p>
               <button matButton type="button" [disabled]="!selectedSuccessor()?.eligible || !successorEvidence.trim()" (click)="previewSuccessor($event.currentTarget)">Preview exact successor opening</button>
             </fieldset>
-            <nav aria-label="Native predecessor source pages">
-              <button matButton type="button" [disabled]="successorLoading() || successorBusy() || catalog.page === 0" (click)="loadSuccessorCatalog(catalog.page - 1)">Previous native source page</button>
+            <nav aria-label="Predecessor source pages">
+              <button matButton type="button" [disabled]="successorLoading() || successorBusy() || catalog.page === 0" (click)="loadSuccessorCatalog(catalog.page - 1)">Previous source page</button>
               <span>{{ catalog.total }} retained sources · page {{ catalog.page + 1 }}</span>
-              <button matButton type="button" [disabled]="successorLoading() || successorBusy() || (catalog.page + 1) * catalog.pageSize >= catalog.total" (click)="loadSuccessorCatalog(catalog.page + 1)">Next native source page</button>
+              <button matButton type="button" [disabled]="successorLoading() || successorBusy() || (catalog.page + 1) * catalog.pageSize >= catalog.total" (click)="loadSuccessorCatalog(catalog.page + 1)">Next source page</button>
             </nav>
           }
         }

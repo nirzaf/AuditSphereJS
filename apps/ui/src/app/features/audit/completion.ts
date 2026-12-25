@@ -258,7 +258,7 @@ const OPINION_LABELS: Record<string, string> = { UNMODIFIED: 'Clean (unmodified)
 
       <section class="panel" aria-labelledby="release-state-heading">
         <h2 id="release-state-heading">Final release evidence</h2>
-        <p>Financial package: @if (w.packageId) { <code>{{ w.packageId }}</code> · {{ w.packageStatus }} } @else { No package recorded. }</p>
+        <p>Financial package: @if (w.packageId) { <code>{{ w.packageId }}</code> · {{ w.packageStatus | codeLabel }} } @else { No package recorded. }</p>
         @if (w.packageEvidence; as evidence) {
           <p [attr.role]="evidence.current ? 'status' : 'alert'" data-package-evidence><strong>Current package release evidence: {{ evidence.current ? 'Verified' : 'Not established' }}.</strong> {{ evidence.message }}</p>
           @if (!evidence.current) { <p>Recorded approvals remain historical evidence; they do not establish that the package is currently ready for release.</p> }
@@ -627,11 +627,11 @@ const OPINION_LABELS: Record<string, string> = { UNMODIFIED: 'Clean (unmodified)
         <h3>Activity trail</h3>
         <p><small>{{ w.trailCoverageNote }}</small></p>
         <label>Show <select name="kind" [ngModel]="kind()" (ngModelChange)="kind.set($event)"><option value="">All activity</option>
-          @for (k of kinds; track k) { <option [value]="k">{{ k }}</option> }</select></label>
+          @for (k of kinds(w.trail ?? []); track k) { <option [value]="k">{{ k | codeLabel }}</option> }</select></label>
         @if (w.trail; as t) {
           <div class="table-scroll"><table aria-label="Activity trail">
-            <thead><tr><th>When</th><th>Kind</th><th>Who</th><th>What</th></tr></thead>
-            <tbody>@for (e of filtered(t); track $index) { <tr><td>{{ e.at.slice(0, 19).replace('T', ' ') }}</td><td>{{ e.kind }}</td><td>{{ e.actor }}</td><td>{{ e.description }}</td></tr> }</tbody>
+            <thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead>
+            <tbody>@for (e of filtered(t); track $index) { <tr><td>{{ e.at | dohaTime }}</td><td>{{ e.actor }}</td><td>{{ e.kind | codeLabel }}</td></tr> }</tbody>
           </table></div>
         } @else { <p>The activity trail is available to Managers, Partners and reviewers.</p> }
       </section>
@@ -651,9 +651,9 @@ const OPINION_LABELS: Record<string, string> = { UNMODIFIED: 'Clean (unmodified)
       </section>
       <section class="panel" aria-labelledby="fs-heading">
         <h2 id="fs-heading">Final financial statements</h2>
-        <dl class="facts"><dt>Package ID</dt><dd>{{ w.packageId ?? 'None' }}</dd><dt>Package status</dt><dd>{{ w.packageStatus }}</dd>
+        <dl class="facts"><dt>Package ID</dt><dd>{{ w.packageId ?? 'None' }}</dd><dt>Package status</dt><dd>{{ w.packageStatus | codeLabel }}</dd>
           <dt>Partner approval</dt><dd>{{ w.partnerApproved ? 'Current approval' : 'Current approval not established' }}</dd>
-          <dt>Recorded EQR case status</dt><dd>{{ w.eqrStatus }}</dd></dl>
+          <dt>Recorded EQR case status</dt><dd>{{ w.eqrStatus | codeLabel }}</dd></dl>
         @if (w.eqrStatusDetail) { <p role="status" data-eqr-status-detail>{{ w.eqrStatusDetail }}</p> }
       </section>
       @if (w.serviceRouteAvailability.supported && w.canRecordEqrApplicability === true) {
@@ -730,7 +730,8 @@ export class EngagementCompletion {
     'The applicable workprogramme review set is available only within the authorized engagement scope.');
   readonly cmd = new CommandState(this.api);
   readonly kind = signal('');
-  readonly kinds = ['UPLOAD', 'EDIT', 'COMMENT', 'SIGN_OFF', 'FREEZE', 'DENIED'];
+  /** Only what really happened in this file, so a choice never gives an empty list. */
+  kinds(t: NonNullable<Completion['trail']>): string[] { return [...new Set(t.map(e => e.kind))].sort(); }
   /** Shown for a 403/404 readiness response: the early-lock control is then hidden for this user. */
   readonly partnerOnlyMessage = 'Only the Engagement Partner in scope can review archive readiness for an early lock.';
   readonly readiness = this.api.resource(() => {

@@ -291,7 +291,7 @@
                     </nav>
                     <label>Accepted trial balance
                       <select name="schedule-tb-source" [ngModel]="sourceIntake.capture.tbDecisionId" (ngModelChange)="sourceIntake.chooseTrialBalance($event)" [disabled]="!sourceIntake.canUseCapture() || sourceIntake.intakeOptions.loading()">
-                        <option value="">Select an accepted native TB closing</option>
+                        <option value="">Select an accepted TB closing</option>
                         @for (source of options.trialBalances; track source.decisionId) {
                           <option [value]="source.decisionId">{{ source.legalEntityKey }} · {{ source.periodStart }} to {{ source.periodEnd }} · {{ source.currency }} · {{ source.basis ?? 'Basis not recorded' }}</option>
                         }

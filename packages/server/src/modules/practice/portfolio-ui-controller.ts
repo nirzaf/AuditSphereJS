@@ -5,6 +5,11 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { portfolioClients, portfolioContextChoices, portfolioExport, portfolioWorkspace, workspaceAvailability } from './portfolio-ui.js';
 import type { PortfolioWorkspaceQuery } from './portfolio-ui.js';
+import { menuEntries } from '../../platform/menu-hint.js';
+import { commercialMenu } from '../commercial/public.js';
+import { accountingMenu } from '../fieldwork/public.js';
+import { packageReviewScope } from '../reporting/public.js';
+import { practiceMenu } from './practice-menu.js';
 import { approveRateCard, initializeSteRateBaseline, rateCardWorkspace, saveRateCard } from './rate-cards-ui.js';
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -32,6 +37,8 @@ export class PortfolioUiController {
     reply.header('cache-control', 'no-store');
     const actor = actorOf(request);
     const view = await workspaceAvailability(actor);
+    view.destinations.push(...(await Promise.all([practiceMenu(actor), commercialMenu(actor), accountingMenu(actor),
+      menuEntries([[['reviews'], async () => (await packageReviewScope(actor)).size > 0]])])).flat());
     await stillSignedIn(request, actor);
     return view;
   }

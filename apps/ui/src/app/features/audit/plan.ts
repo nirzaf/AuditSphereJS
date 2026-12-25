@@ -416,7 +416,7 @@ function benchmarkRateUnits(value: string): bigint | null {
             <dt>Performance materiality</dt><dd>{{ c.tolerableError | money }} {{ c.currency }}</dd>
             <dt>Clearly trivial threshold</dt><dd>{{ c.sadThreshold | money }} {{ c.currency }}</dd>
           </dl>
-          <p><small>{{ c.benchmarkKind }}{{ c.destinationCode ? ' (' + c.destinationCode + ')' : '' }} of {{ c.benchmarkAmount | money }} {{ c.currency }} from {{ c.sourceLineCount }} mapped line(s), mapping version {{ c.mappingVersionNumber ?? 'unavailable' }}; rate {{ c.ratePercent }}%, performance materiality {{ c.performancePercent }}% of overall materiality, clearly trivial threshold {{ c.trivialPercent }}% of overall materiality ({{ c.policyVersion }}).</small></p>
+          <p><small>{{ c.benchmarkKind | codeLabel }}{{ c.destinationCode ? ' (' + c.destinationCode + ')' : '' }} of {{ c.benchmarkAmount | money }} {{ c.currency }} from {{ c.sourceLineCount }} mapped line(s), mapping version {{ c.mappingVersionNumber ?? 'unavailable' }}; rate {{ c.ratePercent }}%, performance materiality {{ c.performancePercent }}% of overall materiality, clearly trivial threshold {{ c.trivialPercent }}% of overall materiality ({{ c.policyVersion }}).</small></p>
           @if (c.state === 'DRAFT' && p.canApproveMateriality && approvalContextMatches(p)) { <button matButton="outlined" (click)="approveMateriality(c.assessmentId)" [disabled]="cmd.busy() || !planning.canPrepare('APPROVE_MATERIALITY')">Preview materiality approval</button> }
           @if (c.rounding; as r) {
             <h3>Practical rounding (STE 3.2)</h3>
@@ -503,8 +503,8 @@ function benchmarkRateUnits(value: string): bigint | null {
           @if (materialityContextMatches(p)) {
           <dl class="facts">
             <dt>Overall</dt><dd>{{ m.overallMateriality | money }}</dd><dt>Performance</dt><dd>{{ m.performanceMateriality | money }}</dd>
-            <dt>Clearly trivial</dt><dd>{{ m.clearlyTrivialThreshold | money }}</dd><dt>Benchmark</dt><dd>{{ m.benchmarkSource }} ({{ m.benchmarkVersion }})</dd>
-            <dt>Benchmark amount</dt><dd>{{ m.benchmarkAmount | money }} × {{ m.rateApplied }}</dd><dt>Rationale</dt><dd>{{ m.rationale }}</dd><dt>Status</dt><dd>{{ m.status }}</dd>
+            <dt>Clearly trivial</dt><dd>{{ m.clearlyTrivialThreshold | money }}</dd><dt>Benchmark</dt><dd>{{ m.benchmarkSource | codeLabel }} ({{ m.benchmarkVersion }})</dd>
+            <dt>Benchmark amount</dt><dd>{{ m.benchmarkAmount | money }} × {{ m.rateApplied }}</dd><dt>Rationale</dt><dd>{{ m.rationale }}</dd><dt>Status</dt><dd>{{ m.status | codeLabel }}</dd>
           </dl>
           @if (p.canApproveMateriality && approvalContextMatches(p)) { <button matButton="filled" (click)="approveMateriality(m.id)" [disabled]="cmd.busy() || !planning.canPrepare('APPROVE_MATERIALITY')">Preview materiality approval</button> }
           @if (m.approvedAt) { <p><small>Approved by {{ m.approvedByUserId }} at {{ m.approvedAt.slice(0, 16).replace('T', ' ') }}.</small></p> }

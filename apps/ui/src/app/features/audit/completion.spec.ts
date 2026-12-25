@@ -347,7 +347,7 @@ describe('Early compliance lock panel (STE 4.4.3)', () => {
     const host = f.nativeElement as HTMLElement;
     expect(host.querySelector('audit-eqr-decision')).not.toBeNull();
     expect(host.textContent).toContain('Recorded EQR case status');
-    expect(host.textContent).toContain('RECORDED_CONCURRENCE_NOT_CURRENT');
+    expect(host.textContent).toContain('Recorded concurrence not current');
     const gateRow = Array.from(host.querySelectorAll('tbody tr')).find(row => row.textContent?.includes('EQR completed'));
     expect(gateRow?.querySelector('audit-status .status-chip')?.getAttribute('data-status')).toBe('RECORDED_CONCURRENCE_NOT_CURRENT');
     expect(gateRow?.textContent).toContain('recorded concurrence not current');

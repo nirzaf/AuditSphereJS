@@ -70,7 +70,7 @@ describe('native generic reconciliation preparation', () => {
     expect(component.state.data()?.canPrepare).toBe(false);
     expect(component.valid()).toBe(false);
     expect(fixture.nativeElement.textContent).toContain('distinct independently evidenced control population');
-    expect(fixture.nativeElement.textContent).toContain('Native AR/AP and typed bank workflows remain separately available.');
+    expect(fixture.nativeElement.textContent).toContain('AR/AP and typed bank workflows remain separately available.');
     expect(fixture.nativeElement.textContent).not.toContain('General ledger total');
     expect(fixture.nativeElement.textContent).not.toContain('Review before saving');
 

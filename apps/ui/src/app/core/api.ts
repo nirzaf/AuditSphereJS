@@ -22,6 +22,9 @@ export interface Resource<T> {
   reload(): void;
 }
 
+const REASONED = new Set(['gate.blocked', 'state.conflict', 'scope.changed', 'group.retired', 'external.unconfigured', 'access.limit', 'roles.identity-conflict',
+  'verification.required', 'workflow.queue-day-changed']);
+
 /**
  * Reads are cancellable, session-bound and decoded; commands send exactly once with antiforgery (via HttpClient's
  * XSRF interceptor), are never retried automatically, and report network/timeout/5xx results as "outcome unknown"
@@ -120,7 +123,8 @@ export class Api {
         : status === 409
           ? code === 'revision.stale' || code === 'generation.stale'
             ? 'This record changed since you loaded it. Refresh and review the current revision.'
-            : 'The request was not accepted. Check the current state before continuing.'
+            // These codes come with a sentence about what is missing. Another code keeps the general advice.
+            : Api.message(REASONED.has(code) ? e : null, 'The request was not accepted. Check the current state before continuing.')
           : Api.message(e, 'The request was not accepted.');
       return { ok: false, unknown: false, code, status, message };
     }
@@ -167,7 +171,7 @@ export class Api {
 
   static message(e: unknown, fallback: string): string {
     const m = e instanceof HttpErrorResponse ? e.error?.message : undefined;
-    return typeof m === 'string' && m.length > 0 && m.length < 1000 ? m : fallback;
+    return typeof m === 'string' && m.length > 0 && m.length < 1000 ? m.replace(/^BLOCKED_EXTERNAL: /, '') : fallback;
   }
 }
 

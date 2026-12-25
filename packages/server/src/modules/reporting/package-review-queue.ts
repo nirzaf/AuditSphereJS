@@ -16,7 +16,7 @@ const cursor = z.strictObject({
   afterId: z.uuid().toLowerCase().refine(v => v !== '00000000-0000-0000-0000-000000000000').optional(),
 }).refine(v => !!v.afterCreatedAt === !!v.afterId);
 
-async function reviewScope(actor: Actor) {
+export async function reviewScope(actor: Actor) {
   if (!actor.staff) throw denied();
   const { userId, firmId } = actor;
   const at = new Date();

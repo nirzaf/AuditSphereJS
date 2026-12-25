@@ -286,7 +286,7 @@ describe('Native GL completeness', () => {
     http.expectOne(url + `/plan?trialBalanceId=${tb}`).flush(nativePlan);
     await loading;
     f.detectChanges();
-    expect(f.nativeElement.textContent).toContain('Inherited native opening / manifest');
+    expect(f.nativeElement.textContent).toContain('Inherited opening / manifest');
     expect(f.nativeElement.textContent).not.toContain('Unknown opening');
     c.edit('evidenceReference', 'Synthetic native completeness review');
     await c.submit();

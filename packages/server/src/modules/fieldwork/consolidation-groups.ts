@@ -63,6 +63,10 @@ export async function groupAccess(tx: Tx, a: Actor, role: string, groupId: strin
   return { manage, prepare: manage || grants.some(g => g.role === 'PREPARE') };
 }
 
+/** Everybody may open the page. It has a menu entry for somebody who has a group or may create one. */
+export const consolidationReader = (a: Actor) => guarded(a, false, async (tx, role) => await canCreate(tx, a, role) ||
+  await tx.consolidationGroup.count({ where: { firmId: a.firmId, grants: { some: active(a) } }, take: 1 }) > 0);
+
 export const consolidationOverview = (a: Actor) => guarded(a, false, async (tx, role) => {
   const groups = await tx.consolidationGroup.findMany({
     where: { firmId: a.firmId, grants: { some: active(a) } }, take: 501,

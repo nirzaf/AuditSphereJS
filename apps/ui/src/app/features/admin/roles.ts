@@ -64,11 +64,11 @@ export function roleChoices(accountType: string, catalogue: string[]): { roles: 
     </form>
     <audit-state [loading]="catalogue.loading()" [error]="catalogue.error()" label="the role catalogue" />
     @if (review(); as p) {
-      <h3>Current access</h3><ul aria-label="Reviewed current access">@for(g of p.review.currentAccess; track g.grantId) { <li>{{ g.role }} · {{ g.scopeKind }} · {{ describeScope(g) }} · expires {{ g.expiresAt ?? 'No expiry' }}</li> } @empty { <li>No current access</li> }</ul>
+      <h3>Current access</h3><ul aria-label="Reviewed current access">@for(g of p.review.currentAccess; track g.grantId) { <li>{{ g.role | codeLabel }} · {{ g.scopeKind | codeLabel }} · {{ describeScope(g) }} · expires {{ g.expiresAt ?? 'No expiry' }}</li> } @empty { <li>No current access</li> }</ul>
       <h3>Proposed access</h3><p aria-label="Reviewed proposed access">{{ p.review.proposed.role }} · {{ p.review.proposed.scopeKind }} · {{ describeScope(p.review.proposed) }} · expires {{ p.review.proposed.expiresAt ?? 'No expiry' }}</p>
       @if (replacementGrant(); as g) {
         <section aria-label="Reviewed replacement grant"><h3>Grant selected for replacement</h3>
-          <p>{{ g.role }} · {{ g.scopeKind }} · {{ describeScope(g) }} · grant {{ g.grantId }}</p>
+          <p>{{ g.role | codeLabel }} · {{ g.scopeKind | codeLabel }} · {{ describeScope(g) }} · grant {{ g.grantId }}</p>
         </section>
       }
       <h3>Added capabilities</h3><ul>@for(c of p.review.addedCapabilities; track c) { <li>{{ c | codeLabel }}</li> } @empty { <li>None</li> }</ul>
@@ -172,7 +172,7 @@ type AccessRevocationData = { displayName: string; microsoftIdentity: string } &
   <h2 mat-dialog-title>{{ data.grant ? 'Revoke AuditSphere access' : 'End all access' }}</h2><mat-dialog-content>
     <p><strong>{{ data.displayName }}</strong> · {{ data.microsoftIdentity }}</p>
     @if (data.grant; as grant) {
-      <p>{{ grant.role }} · {{ grant.scopeKind }} · {{ grant.engagementId ?? grant.clientId ?? grant.groupId ?? 'Firm-wide' }}</p>
+      <p>{{ grant.role | codeLabel }} · {{ grant.scopeKind | codeLabel }} · {{ grant.engagementId ?? grant.clientId ?? grant.groupId ?? 'Firm-wide' }}</p>
       <p>This removes the local grant and invalidates protected sessions. Microsoft Entra roles remain separate.</p>
     } @else {
       <p>This ends every right of this person at once, also on engagement teams, and signs them out. Their past work keeps their name. Give their open engagements to somebody else afterwards.</p>

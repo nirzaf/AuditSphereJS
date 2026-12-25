@@ -18,7 +18,7 @@ const prefix = '/api/ui/administration/microsoft365/';
     }
     <audit-state [loading]="ws.loading()" [error]="ws.error()" label="Client workspaces" />
     @if(ws.data(); as w) {
-      @if(!w.providerConfigured) { <p role="status">BLOCKED_EXTERNAL: the selected-site provider is not configured. A Microsoft SharePoint administrator must grant the exact approved site to the document application; the server needs its approved credential.</p> }
+      @if(!w.providerConfigured) { <p role="status">The selected-site provider is not configured. A Microsoft SharePoint administrator must grant the exact approved site to the document application; the server needs its approved credential.</p> }
       @if(!w.workspace.clients.length) { <p>No accepted client workspace intents exist on this page. Complete the client acceptance workflow first.</p> }
       @for(c of w.workspace.clients; track c.clientId) { <section class="panel">
         <h3><a [routerLink]="['/app/clients',c.clientId]">{{ c.clientName }}</a></h3>
