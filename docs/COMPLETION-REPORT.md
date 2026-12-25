@@ -11,7 +11,7 @@ professional, legal or finance approval, and nothing was deployed.
 | Criteria of the older task list | 269 of 298 have a test, 13 work without a test of their own, 9 are done in another way on purpose, 3 have a missing part, 4 need an outside service | [Task comparison](guides/17-task-reconciliation.md) |
 | One audit from the enquiry to the closed file | Runs through the real routes and screens, with the rights the application gave and the deployed database logins | [Evidence](evidence/C17/whole-audit-2026-12-24.md) |
 | Every page and command can be reached | The menu, the links and the buttons were compared with the pages and with the 101 commands of one whole audit | [Parity register](parity/README.md), D-P110 to D-P113 |
-| Installation on a clean copy | Every step of `bun run setup` ran, twice, with the real services; the mail catcher was left out, because the test machine may not download it | `bun run setup:check` |
+| Installation on a clean copy | Partly proven. `bun run setup` as one command stopped at `infra:up`, because the test machine may not download the mail catcher. PostgreSQL, Redis, RustFS and the virus scanner were then started by hand, and the other steps passed one by one; settings, migrations, rights and seed also passed a second time. The API then answered as ready. One uninterrupted run is still to be done on a machine that can download all images | `bun run setup:check` |
 | Business rules that the firm changes itself | 31 settings with limits, history and approval | [Settings guide](guides/16-settings.md) |
 
 The project is therefore **not finished in the sense of "100%"**. What can be built and proven in this repository is done, except for the points under
