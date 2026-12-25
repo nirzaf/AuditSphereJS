@@ -210,14 +210,16 @@ describe('Engagement workflow saved milestone display', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Review planning notes');
     expect(fixture.nativeElement.textContent).toContain('No missing evidence is visible with your access');
-    expect(fixture.nativeElement.textContent).toContain('Current staffed owner: Test associate');
+    expect(fixture.nativeElement.textContent).toContain('Review planning notes · Open');
     expect(fixture.nativeElement.textContent).toContain('Legal entity: Unavailable');
     expect(fixture.nativeElement.textContent).toContain('No matching milestone plan');
     expect(fixture.nativeElement.textContent).toContain('Unavailable for this period');
     expect(fixture.nativeElement.textContent).toContain('0 of 1 complete');
     expect(fixture.nativeElement.querySelectorAll('.phase-step')).toHaveLength(7);
     expect(fixture.nativeElement.querySelector('[aria-current="step"]').textContent).toContain('Audit Planning');
-    expect(fixture.nativeElement.querySelectorAll('a, audit-workflow-task-create')).toHaveLength(0);
+    expect(fixture.nativeElement.querySelector('.phase-card li a').getAttribute('href')).toBe(`/app/engagements/${engagementId}/workflow/tasks/${savedPlan.scheduledByUserId}`);
+    expect(fixture.nativeElement.textContent).toContain('Test associate');
+    expect(fixture.nativeElement.querySelector('audit-workflow-task-create')).toBeNull();
     http.expectNone(path + '/tasks');
     http.expectNone(`/api/ui/engagements/${engagementId}/milestones`);
 
@@ -230,7 +232,7 @@ describe('Engagement workflow saved milestone display', () => {
     http.expectOne(path).flush(fieldwork);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[aria-current="step"]').textContent).toContain('Audit Fieldwork');
-    expect(fixture.nativeElement.textContent).toContain('Native bookkeeping');
+    expect(fixture.nativeElement.textContent).toContain('Books kept here');
     expect(fixture.nativeElement.textContent).toContain('1 of 1 complete');
     expect(fixture.nativeElement.textContent).toContain('Submit outstanding procedures');
     expect(fixture.nativeElement.textContent).not.toContain('No missing evidence is visible with your access');

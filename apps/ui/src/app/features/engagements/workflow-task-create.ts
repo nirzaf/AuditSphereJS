@@ -59,8 +59,8 @@ function isPendingManualTask(value: unknown, engagementId: string): value is Pen
   imports: [FormsModule, MatButtonModule],
   template: `
     <section class="manual-task" aria-labelledby="manual-task-heading">
-      <h4 id="manual-task-heading">Add manual workflow task</h4>
-      <p>Creates an operational task bound to this engagement and phase. Task completion does not approve audit work or advance the engagement lifecycle.</p>
+      <h4 id="manual-task-heading">Add a task</h4>
+      <p>The task belongs to one phase of this engagement. Completing it approves nothing.</p>
       @if (corruptPending()) {
         <p role="alert">A saved task request could not be read safely. Do not create a duplicate; ask an administrator to inspect the engagement task list.</p>
       } @else if (pending(); as saved) {
@@ -90,35 +90,34 @@ function isPendingManualTask(value: unknown, engagementId: string): value is Pen
             <input name="plannedEffortMinutes" type="number" min="1" max="1000000" step="1" [(ngModel)]="plannedEffortMinutes" />
           </label>
           <fieldset class="mapping-attribution">
-            <legend>FSLI attribution (optional)</legend>
-            <p>Choose a destination from this engagement's current approved mapping. The server checks it again when creating the task.</p>
+            <legend>Statement line (optional)</legend>
+            <p>Link the task to a line of the financial statements.</p>
             @if (mappingOptions(); as options) {
               @if (options.mappingVersionId && !options.truncated && options.fsliCodes.length > 0) {
-                <p>Approved mapping <code>{{ options.mappingVersionId }}</code></p>
-                <label>FSLI destination
+                                <label>Statement line
                   <select name="fsliCode" [(ngModel)]="fsliCode" [disabled]="busy() || mappingLoading()">
-                    <option value="">No FSLI attribution</option>
+                    <option value="">None</option>
                     @for (code of options.fsliCodes; track code) { <option [value]="code">{{ code }}</option> }
                   </select>
                 </label>
               } @else if (options.truncated) {
-                <p role="status">This approved mapping exceeds the bounded destination list. Create the task without FSLI attribution.</p>
+                <p role="status">There are too many lines to choose from here. Create the task without one.</p>
               } @else if (options.mappingVersionId) {
-                <p role="status">No FSLI destinations are available in the current approved mapping.</p>
+                <p role="status">The approved mapping has no lines.</p>
               } @else {
-                <p role="status">No current approved mapping is available. The task can still be created without FSLI attribution.</p>
+                <p role="status">No mapping is approved yet. The task can be created without a line.</p>
               }
-              <button matButton type="button" (click)="loadMappingOptions()" [disabled]="busy() || mappingLoading()">Refresh approved mapping choices</button>
+              <button matButton type="button" (click)="loadMappingOptions()" [disabled]="busy() || mappingLoading()">Refresh the lines</button>
             } @else {
               <button matButton type="button" (click)="loadMappingOptions()" [disabled]="busy() || mappingLoading()">
-                {{ mappingLoading() ? 'Loading approved mapping…' : 'Load approved mapping choices' }}
+                {{ mappingLoading() ? 'Loading…' : 'Show the statement lines' }}
               </button>
             }
             @if (mappingMessage()) { <p role="alert">{{ mappingMessage() }}</p> }
           </fieldset>
           <label class="check"><input name="requiredTask" type="checkbox" [(ngModel)]="requiredTask" />
             Required task (counts toward engagement progress)</label>
-          <button matButton="filled" type="submit" [disabled]="busy() || !taskForm.valid || !phases().length">Create workflow task</button>
+          <button matButton="filled" type="submit" [disabled]="busy() || !taskForm.valid || !phases().length">Create the task</button>
         </form>
       }
       @if (message()) { <p [attr.role]="failed() ? 'alert' : 'status'">{{ message() }}</p> }

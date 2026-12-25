@@ -491,6 +491,7 @@ POST /api/ui/engagements/:engagementId/workflow/tasks/:taskId/due-date WorkflowT
 GET /api/ui/engagements/:engagementId/workflow/tasks/:taskId/evidence WorkflowTasksUiController.evidence staff-session
 POST /api/ui/engagements/:engagementId/workflow/tasks/:taskId/evidence WorkflowTasksUiController.changeEvidence staff-session
 GET /api/ui/engagements/:engagementId/workflow/tasks/:taskId/evidence/receipts/:key WorkflowTasksUiController.evidenceReceipt staff-session
+POST /api/ui/engagements/:engagementId/workflow/tasks/:taskId/not-applicable WorkflowTasksUiController.notApplicable staff-session
 POST /api/ui/engagements/:engagementId/workflow/tasks/:taskId/reassign WorkflowTasksUiController.reassign staff-session
 POST /api/ui/engagements/:engagementId/workflow/tasks/:taskId/reopen WorkflowTasksUiController.reopen staff-session
 POST /api/ui/engagements/:engagementId/workflow/tasks/:taskId/resume WorkflowTasksUiController.resume staff-session

@@ -58,6 +58,8 @@
     "contracts:check": "bun scripts/contracts.ts check",
     "openapi:generate": "bun scripts/openapi.ts generate",
     "setup:local": "bun scripts/setup-local.ts",
+    "setup": "bun --bun run setup:local && bun --bun run infra:up && bun --bun run build:server && bun --bun run db:migrate && bun --bun run db:roles && bun --bun run db:seed",
+    "setup:check": "bun --bun run build:server && bun packages/server/dist/check-setup.js",
     "setup:m365": "bun scripts/m365/setup.ts",
     "db:roles": "bun packages/server/scripts/provision-local-roles.ts",
     "db:grants": "bun packages/server/scripts/apply-login-rights.ts",

@@ -1,7 +1,7 @@
 import type { Prisma } from '../../generated/prisma/client.js';
 import { workflowTaskEvidence } from './workflow-task-evidence.js';
 import { calculateEngagementProgress, type ProgressFact } from './engagement-progress-calculator.js';
-import { currentCompletedBindings, effectiveEdges, hasCycle, MAX_EDGES, MAX_TASKS } from './workflow-dependencies.js';
+import { closedTasks, currentCompletedBindings, effectiveEdges, hasCycle, MAX_EDGES, MAX_TASKS } from './workflow-dependencies.js';
 
 type Scope = { firmId: string; clientId: string; engagementId: string };
 type Tx = Prisma.TransactionClient;
@@ -97,7 +97,8 @@ export async function nativeWorkflowFacts(tx: Tx, scope: Scope) {
       select: { receiptId: true, templateRevisionId: true, templateStepId: true, bindingId: true, workTaskId: true, itemOrdinal: true },
     });
     const attached = new Map(links.map(link => [link.templateStepId, link]));
-    if (links.length !== conditionalSteps.length || attached.size !== links.length) return null;
+    const conditionalIds = new Set(conditionalSteps.map(step => step.id));
+    if (attached.size !== links.length || links.some(link => !conditionalIds.has(link.templateStepId))) return null;
     const revisionsById = new Map(revisions.map(revision => [revision.id, revision]));
     const perReceipt = new Map<string, number>();
     for (const step of steps) {
@@ -107,10 +108,10 @@ export async function nativeWorkflowFacts(tx: Tx, scope: Scope) {
       const receipt = receiptsById.get(item.receiptId);
       if (step.applicabilityCondition !== null) {
         const link = attached.get(step.id);
-        if (!link || !step.applicabilityCondition.trim() || !step.requiredTask || !receipt ||
-            receipt.taskCount !== 1 || receipt.pbcDraftsDeferred || link.receiptId !== receipt.id ||
+        if (!step.applicabilityCondition.trim() || !step.requiredTask || !receipt || receipt.pbcDraftsDeferred) return null;
+        if (link && (receipt.taskCount !== 1 || link.receiptId !== receipt.id ||
             link.templateRevisionId !== item.templateRevisionId || link.bindingId !== item.workflowTaskBindingId ||
-            link.workTaskId !== item.workTaskId || link.itemOrdinal !== item.ordinal) return null;
+            link.workTaskId !== item.workTaskId || link.itemOrdinal !== item.ordinal)) return null;
       }
       if (receipt?.pbcDraftsDeferred) {
         if (receipt.taskCount !== 1 || !step.requiredTask || step.dueDateOffsetDays === null ||
@@ -154,14 +155,15 @@ export async function nativeWorkflowFacts(tx: Tx, scope: Scope) {
         task.mappingVersionId !== null || task.fsliCode !== null) return null;
   }
   const { unmet: incompleteEvidence, counts: evidenceCounts } = await workflowTaskEvidence(tx, scope);
+  const closed = await closedTasks(tx, firmId, engagementId);
   const completed = currentCompletedBindings(bindings.filter(b => !incompleteEvidence.has(b.id) && taskById.get(b.workTaskId)?.status === 'COMPLETED')
-    .map(b => b.id), edges);
+    .map(b => b.id), edges, closed.notApplicable);
   const unmet = new Map<string, number>();
   for (const { predecessorBindingId, successorBindingId } of edges)
     if (!completed.has(predecessorBindingId)) unmet.set(successorBindingId, (unmet.get(successorBindingId) ?? 0) + 1);
   const bound = new Map(bindings.map(binding => [binding.workTaskId, binding]));
   if (tasks.some(task => !bound.has(task.id) && task.phase !== 'UNASSIGNED')) return null;
-  return { tasks, taskById, bindings, bound, byBinding, nativeTemplateSteps, edges, unmet, evidenceCounts };
+  return { tasks, taskById, bindings, bound, byBinding, nativeTemplateSteps, edges, unmet, evidenceCounts, closed };
 }
 
 export async function nativeEngagementProgress(tx: Tx, scope: Scope, gateOpen: boolean) {
@@ -180,7 +182,7 @@ export async function nativeEngagementProgress(tx: Tx, scope: Scope, gateOpen: b
       taskId: task.id, title: task.title, phase: b?.phase ?? task.phase, ordinal: b?.ordinal ?? ++unboundOrdinal,
       requirement: b?.requiredTask === false ? 'OPTIONAL' : applicabilityCondition !== null ? 'CONDITIONAL' : 'MANDATORY',
       taskStatus: task.status,
-      notApplicableRecorded: false, unmetDependencies: b ? unmet.get(b.id) ?? 0 : 0, unmetEvidence: b ? evidenceCounts.get(b.id) ?? 0 : 0,
+      notApplicableRecorded: !!b && graph.closed.notApplicable.has(b.id), unmetDependencies: b ? unmet.get(b.id) ?? 0 : 0, unmetEvidence: b ? evidenceCounts.get(b.id) ?? 0 : 0,
       waitingForClient: false, rework: false, assigneeUserId: task.assigneeUserId, dueDate: task.dueDate ? day(task.dueDate) : null,
       applicabilityCondition, unmetNotApplicableApprovals: 0, onHold: b?.heldAt != null,
     });

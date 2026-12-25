@@ -13,6 +13,7 @@ import { QUEUE_DISPLAYS, QueueDisplay, boardColumns, groupedTasks, queueCalendar
 import { parseWorkQueueLocation, type QueueOwner, type QueueView, type WorkQueueLocation } from './work-queue-location';
 import { WorkflowTaskDependenciesPanel } from './workflow-task-dependencies';
 import { WorkflowTaskEvidencePanel } from './workflow-task-evidence';
+import { NativeWorkQueue } from './native-work-queue';
 import { WorkflowTaskApplicabilityPanel } from './workflow-task-applicability';
 import { canReopenTask, decodeWorkflowTaskWorkspace, WorkflowTaskCancellationPanel } from './workflow-task-cancellation';
 import type { WorkflowTaskRecoveryAction } from './workflow-task-cancellation';
@@ -191,10 +192,10 @@ const queueViews: { key: QueueView; label: string }[] = [
 
 @Component({
   selector: 'audit-work-queue',
-  imports: [MatButtonModule, RouterLink, NgTemplateOutlet, WorkflowTaskEvidencePanel, WorkflowTaskApplicabilityPanel, WorkflowTaskDependenciesPanel, WorkflowTaskCancellationPanel, ...SHARED],
+  imports: [MatButtonModule, RouterLink, NgTemplateOutlet, NativeWorkQueue, WorkflowTaskEvidencePanel, WorkflowTaskApplicabilityPanel, WorkflowTaskDependenciesPanel, WorkflowTaskCancellationPanel, ...SHARED],
   template: `
     <audit-page-header title="My work" eyebrow="Engagement tasks"
-      description="Operational tasks across your current client and engagement grants. Task completion never replaces audit review or engagement approval.">
+      description="Your tasks for every client. Completing a task never replaces a review or an approval.">
       @if (portfolioNavigation.read()?.view === 'progress') {
         <a matButton routerLink="/app" [queryParams]="portfolioNavigation.params()">Client progress tracker</a>
       }
@@ -216,10 +217,10 @@ const queueViews: { key: QueueView; label: string }[] = [
     }
     @if (priorFenceMessage()) { <p role="status">{{ priorFenceMessage() }}</p> }
     @if (availability.current()?.nativeReviews === 'available') {
-      <p><a matButton="filled" routerLink="/app/work/supplemental-reviews">Browse supplemental reviews</a></p>
+      <p><a matButton routerLink="/app/work/supplemental-reviews">Procedure reviews waiting for you</a></p>
     }
     @if (availability.current()?.nativeTasks === 'available') {
-      <p><a matButton="filled" routerLink="/app/work/operational">Browse operational tasks</a></p>
+      <audit-native-work-queue [embedded]="true" />
     }
     @if (taskAccessCurrent() && queueLocationValid()) {
     <section class="work-summary" aria-labelledby="work-summary-heading">

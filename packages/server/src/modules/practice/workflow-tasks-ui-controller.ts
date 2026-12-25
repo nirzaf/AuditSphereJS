@@ -6,7 +6,7 @@ import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import { BillingRefusal } from './billing.js';
 import { workflowQueue } from './workflow-queue.js';
 import {
-  cancelWorkflowTask, changeWorkflowTaskDueDate, completeWorkflowTask, createWorkflowTask, ensureWorkflowTaskScope,
+  cancelWorkflowTask, changeWorkflowTaskDueDate, completeWorkflowTask, confirmWorkflowTaskNotApplicable, createWorkflowTask, ensureWorkflowTaskScope,
   holdWorkflowTask, reopenWorkflowTask, setWorkflowTaskAssignee, workflowTaskActivity, workflowTaskAssignees,
   workflowTaskMappingOptions, workflowTaskWorkspace,
 } from './workflow-tasks.js';
@@ -227,6 +227,21 @@ export class WorkflowTasksUiController {
       const input = workflowTaskReasonInput(body, 'Review the current task revision and enter a cancellation reason of 1 to 2000 characters.');
       await ensureWorkflowTaskScope(actor, engagementId, taskId);
       return cancelWorkflowTask(actor, taskId, input.reason, input.expectedRevision);
+    });
+  }
+
+  @Post(':taskId/not-applicable')
+  @HttpCode(200)
+  async notApplicable(@Req() request: UiRequest, @Param('engagementId') engagement: string, @Param('taskId') task: string,
+    @Body() body: unknown, @Res({ passthrough: true }) reply: UiReply) {
+    enabled();
+    reply.header('cache-control', 'no-store');
+    const engagementId = guid(engagement), taskId = guid(task);
+    const actor = actorOf(request);
+    return command(async () => {
+      const input = workflowTaskReasonInput(body, 'Review the current task revision and say in 1 to 2000 characters why the task does not apply.');
+      await ensureWorkflowTaskScope(actor, engagementId, taskId);
+      return confirmWorkflowTaskNotApplicable(actor, taskId, input.reason, input.expectedRevision);
     });
   }
 

@@ -20,7 +20,7 @@ export const administrationRuntime: Decoder<ReturnType<typeof shape>> = (value,p
 <button matButton (click)="ws.reload()">Refresh safety state</button>
 <audit-state [loading]="ws.loading()" [error]="ws.error()" label="Firm safety and runtime" />
 @if(ws.data(); as r) {
-<dl class="facts"><dt>Firm ID</dt><dd>{{ r.firmId }}</dd><dt>Operating mode</dt><dd>{{ r.operatingMode ?? 'NOT_RECORDED' }}</dd>
+<dl class="facts"><dt>Firm ID</dt><dd>{{ r.firmId }}</dd><dt>Operating mode</dt><dd>{{ r.operatingMode ? (r.operatingMode | codeLabel) : 'Not recorded' }}</dd>
 <dt>Deployment epoch</dt><dd>{{ r.deploymentEpoch ?? 'Not recorded' }}</dd><dt>Hosting environment</dt><dd>{{ r.environment }}</dd>
 <dt>External effects enabled</dt><dd>{{ r.externalEffectsEnabled ? 'Yes' : 'No' }}</dd><dt>Simulation adapters allowed</dt><dd>{{ r.simulationAdaptersAllowed ? 'Yes' : 'No' }}</dd></dl>
 @if(!r.safetyStateRecorded) { <p role="alert">Firm safety state is missing. An operator must establish the persisted state; normal operation and readiness are not inferred.</p> }

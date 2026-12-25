@@ -8,7 +8,7 @@ import { denied, lockClient, lockFirm, refusal } from './billing.js';
 import { grantCoversScope, isActive, roleCapabilityAllowed } from '../../platform/authorization.js';
 import { WORK_ROLES, canManageEngagement, canWorkOnEngagement } from './engagement-authority.js';
 import { uuidv7 } from '../../platform/uuid.js';
-import { hasCompletedDependent, taskPrerequisites } from './workflow-dependencies.js';
+import { closedTasks, hasCompletedDependent, NOT_APPLICABLE, taskPrerequisites } from './workflow-dependencies.js';
 import { dateOfDay, dayOf, isoDay, trimText } from './resource-planning.js';
 
 /**
@@ -44,7 +44,7 @@ const GATE = (message: string) => refusal('gate.blocked', message);
 const Kind = {
   Created: 'TASK_CREATED', Assigned: 'TASK_ASSIGNED', Reassigned: 'TASK_REASSIGNED', Completed: 'TASK_COMPLETED',
   DueDateChanged: 'TASK_DUE_DATE_CHANGED', Cancelled: 'TASK_CANCELLED', Reopened: 'TASK_REOPENED',
-  Suspended: 'TASK_SUSPENDED', Resumed: 'TASK_RESUMED',
+  Suspended: 'TASK_SUSPENDED', Resumed: 'TASK_RESUMED', NotApplicable: NOT_APPLICABLE,
 } as const;
 
 // ---------------------------------------------------------------- authority
@@ -151,6 +151,7 @@ export type WorkflowTaskRow = {
   reminderSource: null; canOpenReminderRule: boolean; onHold: boolean; canComplete: boolean; canChangeDueDate: boolean;
   canAssign: boolean; canCancel: boolean; canReopen: boolean; canSuspend: boolean; canResume: boolean;
   unmetTaskDependencies: number; unmetEvidencePrerequisites: number; pendingPbc?: boolean;
+  appliesWhen: string | null; notApplicable: boolean; canConfirmNotApplicable: boolean;
 };
 
 /**
@@ -171,8 +172,13 @@ async function taskSnapshot(tx: Tx, actor: WorkflowTaskActor, engagementId: stri
   })).map(t => [t.id, t]));
   const planItems = new Map((await tx.workflowTaskPlanReceiptItem.findMany({
     where: { firmId: actor.firmId, clientId: engagement.clientId, engagementId, workflowTaskBindingId: { in: bindings.map(b => b.id) } },
-    select: { workflowTaskBindingId: true, workTaskId: true, templateRevisionId: true },
+    select: { workflowTaskBindingId: true, workTaskId: true, templateRevisionId: true, templateStepId: true },
   })).map(item => [item.workflowTaskBindingId, item]));
+  const conditions = new Map((await tx.workflowTemplateStep.findMany({
+    where: { firmId: actor.firmId, id: { in: [...planItems.values()].map(item => item.templateStepId) }, applicabilityCondition: { not: null } },
+    select: { id: true, applicabilityCondition: true },
+  })).map(step => [step.id, step.applicabilityCondition]));
+  const closed = await closedTasks(tx, actor.firmId, engagementId);
   const assigneeIds = [...new Set(bindings.flatMap(b => b.assigneeUserIdSnapshot ? [b.assigneeUserIdSnapshot] : []))];
   const names = new Map((await tx.user.findMany({ where: { id: { in: assigneeIds } }, select: { id: true, displayName: true, email: true } }))
     .map(u => [u.id, u.displayName ?? u.email]));
@@ -206,6 +212,9 @@ async function taskSnapshot(tx: Tx, actor: WorkflowTaskActor, engagementId: stri
         (task.status === COMPLETED && task.completedAt !== null && status !== null &&
           status !== 'Completed' && status !== 'Closed' && !unmet.hasCompletedDependent)),
       canSuspend: canHold && !onHold, canResume: canHold && onHold, unmetTaskDependencies: unmet.dependencies, unmetEvidencePrerequisites: unmet.evidence,
+      appliesWhen: (item && conditions.get(item.templateStepId)) ?? null, notApplicable: closed.notApplicable.has(binding.id),
+      canConfirmNotApplicable: manage && binding.revision < MAX_REVISION && !!item && conditions.has(item.templateStepId) &&
+        closed.cancelledBy.has(binding.id) && closed.cancelledBy.get(binding.id) !== actor.userId,
     };
   });
   return { scope, manage, view: { engagementId, tasks: rows, truncated } };
@@ -534,6 +543,38 @@ export function cancelWorkflowTask(actor: WorkflowTaskActor, taskId: string, rea
     await requireWritable(tx, actor.firmId, scope);
     await tx.workTask.update({ where: { id: task.id }, data: { status: CANCELLED } });
     await advance(tx, actor, task, binding, { heldAt: null, holdReason: null }, { kind: Kind.Cancelled, reason: normalized, occurredAt: new Date() });
+    return true;
+  });
+}
+
+/**
+ * A second manager confirms that a cancelled conditional task does not apply (docs/parity D-P109). It then no longer counts, and
+ * the tasks after it may go on. Reopening the task ends the confirmation.
+ */
+export function confirmWorkflowTaskNotApplicable(actor: WorkflowTaskActor, taskId: string, reason: string | null, expectedRevision: number) {
+  const normalized = reasonOf(reason, expectedRevision, 'Say in 1 to 2000 characters why the task does not apply.');
+  return db.$transaction(async tx => {
+    const task = await lockedTask(tx, actor, taskId);
+    const scope = scopeOf(task);
+    await requireManagement(tx, actor, scope);
+    const binding = await lockedBinding(tx, actor, taskId);
+    if (!binding) throw PROTECTED('Only a task from a template can be confirmed as not applicable.');
+    if (await recovered(tx, actor, task, binding, Kind.NotApplicable, expectedRevision, normalized, 'confirmation')) return true;
+    if (binding.revision !== BigInt(expectedRevision)) throw STALE();
+    const item = await tx.workflowTaskPlanReceiptItem.findFirst({
+      where: { firmId: actor.firmId, ...scope, workflowTaskBindingId: binding.id, workTaskId: task.id }, select: { templateStepId: true } });
+    const conditional = item && await tx.workflowTemplateStep.count({
+      where: { firmId: actor.firmId, id: item.templateStepId, requiredTask: true, applicabilityCondition: { not: null } } });
+    if (!conditional) throw PROTECTED('Only a task with a condition can be confirmed as not applicable.');
+    const { notApplicable, cancelledBy } = await closedTasks(tx, actor.firmId, scope.engagementId);
+    if (notApplicable.has(binding.id)) throw PROTECTED('Somebody has already confirmed that this task does not apply.');
+    const canceller = cancelledBy.get(binding.id);
+    if (!canceller) throw PROTECTED('Cancel the task with a reason first. A second person then confirms it.');
+    if (canceller === actor.userId) throw refusal('scope.denied', 'Somebody else confirms the task that you cancelled.');
+    if (binding.revision >= MAX_REVISION) throw PROTECTED('The workflow task revision cannot advance further.');
+    await requireManagement(tx, actor, scope);
+    await requireWritable(tx, actor.firmId, scope);
+    await advance(tx, actor, task, binding, {}, { kind: Kind.NotApplicable, reason: normalized, occurredAt: new Date() });
     return true;
   });
 }

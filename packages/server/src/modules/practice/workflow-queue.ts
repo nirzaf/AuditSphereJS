@@ -83,7 +83,7 @@ async function nativeRows(tx: Tx, actor: StaffSessionActor, request: WorkflowQue
     // filtering by owner or limiting the page. No guessed evidence counts.
     const facts = await nativeWorkflowFacts(tx, { firmId: actor.firmId, ...pair });
     if (!facts) throw unsupported();
-    const { taskById, byBinding, nativeTemplateSteps, edges, unmet, evidenceCounts } = facts;
+    const { taskById, byBinding, nativeTemplateSteps, edges, unmet, evidenceCounts, closed } = facts;
     const done = new Set(facts.bindings.filter(b => taskById.get(b.workTaskId)?.status === 'COMPLETED').map(b => b.id));
     const completedDependents = new Set(edges.filter(d => done.has(d.successorBindingId)).map(d => d.predecessorBindingId));
     const state = uiEngagementStatus(e.state);
@@ -116,6 +116,10 @@ async function nativeRows(tx: Tx, actor: StaffSessionActor, request: WorkflowQue
         templateRevisionId: item?.templateRevisionId ?? null, templateStepId: item?.templateStepId ?? null,
         requiredTask: step?.requiredTask ?? null, manualRequiredTask: step ? null : (b.requiredTask ?? true),
         taskGroupName: step?.taskGroupName ?? null, applicabilityCondition: null, onHold, holdReason: b.holdReason,
+        // Kept apart from the simulation's applicability review: a second manager confirms the cancelled conditional task.
+        appliesWhen: step?.applicabilityCondition ?? null, notApplicable: closed.notApplicable.has(b.id),
+        canConfirmNotApplicable: manage && canAdvance && !!step?.applicabilityCondition && closed.cancelledBy.has(b.id) &&
+          closed.cancelledBy.get(b.id) !== actor.userId,
         pbcRequestId: null, pbcState: null, reviewState: null, reviewComment: null,
       });
     }

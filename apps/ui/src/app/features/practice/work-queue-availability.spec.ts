@@ -33,7 +33,10 @@ describe('work availability and session fencing', () => {
     const { http, fixture } = start();
     http.expectOne('/api/ui/workspace-availability').flush({ ...availability('not_enabled', 'not_enabled'), nativeTasks: 'available' });
     TestBed.tick();
-    expect(fixture.nativeElement.querySelector('a[href="/app/work/operational"]')?.textContent).toContain('Browse operational tasks');
+    // The page shows the person's own tasks at once.
+    http.expectOne('/api/ui/work/tasks?view=MY_TASKS&pageSize=50').flush({ view: 'MY_TASKS', tasks: [], hasMore: false, nextCursor: null, summary: null });
+    TestBed.tick();
+    expect(fixture.nativeElement.textContent).toContain('You have no open tasks.');
     expect(fixture.nativeElement.textContent).not.toContain('Workflow work is not enabled');
     http.expectNone(tasksUrl);
     http.expectNone(reviewsUrl);

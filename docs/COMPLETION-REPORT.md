@@ -49,7 +49,6 @@ The project owner asked for these choices. Each can be changed later.
 
 - The scan of a signed representation letter is checked by a person. The application verifies no signature on it.
 - Somebody who is placed on a team below their role in the firm can do the procedures, but not findings, confirmations and similar records.
-- A workflow template with a condition creates no tasks. An optional step with a cancelled task serves the same purpose.
 - A point of the management letter does not name the version of the working paper behind it.
 - The progress list can show the old stage for up to 30 seconds after a decision.
 - Searching the Microsoft directory from the administrator pages is not available in production; people are bound by their identity.

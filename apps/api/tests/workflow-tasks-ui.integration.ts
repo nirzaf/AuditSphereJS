@@ -209,7 +209,7 @@ test('engagement workflow tasks are created, assigned, held, completed, cancelle
       fsliCode: null, templateRevisionId: null, generation: 1, revision: 1, createdAt: undefined, reminderRuleId: null,
       reminderRuleRevisionId: null, reminderOperationId: null, reminderSource: null, canOpenReminderRule: false, onHold: false,
       canComplete: true, canChangeDueDate: true, canAssign: true, canCancel: true, canReopen: false, canSuspend: true, canResume: false,
-      unmetTaskDependencies: 0, unmetEvidencePrerequisites: 0,
+      unmetTaskDependencies: 0, unmetEvidencePrerequisites: 0, appliesWhen: null, notApplicable: false, canConfirmNotApplicable: false,
     });
     // An assigned creation starts in progress and records the assignment a millisecond after the creation.
     const assigned = await value(await post('', request({ title: 'Count petty cash', ordinal: 5, assigneeUserId: staff, dueDate: null })));

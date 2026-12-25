@@ -39,14 +39,13 @@ Bootstrap in order; compose refuses to start without generated credentials.
 
 ```
 bun install --frozen-lockfile --ignore-scripts
-bun --bun run setup:local      # writes ignored .env, prints nothing
-bun --bun run infra:up         # postgres, redis (AOF/noeviction), rustfs
-bun --bun run db:generate && bun --bun run db:migrate && bun --bun run db:roles && bun --bun run db:seed
+bun --bun run setup            # setup:local, infra:up, build:server, db:migrate, db:roles, db:seed; safe to repeat
 bun --bun run dev              # api :3000, worker, web :4200 proxying /api and /ui, ui :4300
 ```
 
 | Command | Use |
 | :--- | :--- |
+| `bun --bun run setup:check` | Reads the settings, tries every service they name and says what to repair. In the container: `bun packages/server/dist/check-setup.js`. |
 | `bun --bun run verify:affected` | Boundaries, typecheck, unit tests. Minimum before handing work back. |
 | `bun --bun run verify:all` | Lint, typecheck, unit, integration, e2e. Release-candidate scope. |
 | `bun --bun run verify:task -- T###` | The recorded checks for one task. |

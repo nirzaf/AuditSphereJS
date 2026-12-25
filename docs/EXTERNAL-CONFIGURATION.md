@@ -4,6 +4,12 @@ Last updated 2026-12-24. This is the one list of setup that happens outside the 
 
 Never put a secret in the repository, a screenshot, a CI artifact or a chat. Keep values in a private `.env` or the server's secret manager, and record only where they live and when they expire. Restart the API and worker after changing any of them.
 
+## Check the installation
+
+`bun run setup:check`, or in the container `bun packages/server/dist/check-setup.js`, lists every missing or wrong setting at once. It then tries
+the database, Redis, the virus scanner, the web pages and both Microsoft applications, and says what to do. It changes nothing and shows no
+secret. Set `SERVICE_NAME=auditsphere-worker` to check the worker. It ends with 1 while something needs repair, so a deployment can stop there.
+
 ## What each item unlocks
 
 | # | Setup | Unlocks in the register | Detailed guide |

@@ -34,7 +34,7 @@ describe('exact workflow task route', () => {
     expect(host.textContent).toContain(row.title);
     expect(host.textContent).toContain('A draft does not satisfy this task.');
     http.expectNone(root + '/' + taskId + '/dependencies');
-    host.querySelector<HTMLButtonElement>('button')!.click();
+    [...host.querySelectorAll('button')].find(button => button.textContent?.includes('Review task ordering'))!.click();
     fixture.detectChanges(); TestBed.tick();
     http.expectOne(root + '/' + taskId + '/dependencies').flush({ engagementId, taskId, taskRevision: 1, canManage: true,
       tasks: [{ taskId, bindingId: taskId, title: row.title, status: 'OPEN', revision: 1 },
@@ -53,7 +53,7 @@ describe('exact workflow task route', () => {
     const { fixture, http, host, paramMap } = open();
     http.expectOne(root + '?taskId=' + taskId).flush({ engagementId, tasks: [row], truncated: false });
     fixture.detectChanges();
-    host.querySelector<HTMLButtonElement>('button')!.click();
+    [...host.querySelectorAll('button')].find(button => button.textContent?.includes('Review task ordering'))!.click();
     fixture.detectChanges(); TestBed.tick();
     http.expectOne(root + '/' + taskId + '/dependencies').flush({}, { status: 403, statusText: 'Forbidden' });
     fixture.detectChanges(); TestBed.tick();

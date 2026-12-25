@@ -18,7 +18,8 @@ One modular monolith for an audit firm: one API process, one worker process, one
 | :--- | :--- |
 | `apps/api/src/main.ts` | API process composition: controllers, `api/v1` global prefix, helmet, CSRF, rate limit, multipart, correlation id, log redaction, error filter, Swagger. No business logic. |
 | `apps/worker/src/main.ts` | Worker process entry; the behavior lives in `packages/server/src/worker.ts` — `tb-import` consumer, outbox relay, deadline dispatch, upload sweepers, PDF rendering. |
-| `apps/web/src` | Angular SPA. Lazy routes `''` internal workspace, `portal` client portal, `**` redirect. `module-catalog.ts` declares the five modules' screens; `line-editor.ts` is the shared repeating-line editor. |
+| `apps/ui/src` | **The main workspace** for staff and clients, served under `/ui`. |
+| `apps/web/src` | Sign-in pages and the earlier workspace. Lazy routes `''` internal workspace, `portal` client portal, `**` redirect. `module-catalog.ts` declares the five modules' screens; `line-editor.ts` is the shared repeating-line editor. |
 | `packages/server/src/modules/<module>` | Domain services plus their `*-controller.ts`. Sibling access goes through a published `public.js` reader only. |
 | `packages/server/src/platform` | Shared mechanisms as flat files, plus `observability/` and `realtime/`. |
 | `packages/contracts/src` | Browser-safe Zod schemas and generated types shared by API and SPA; `packages/contracts/openapi.json` is the checked-in OpenAPI output. |
@@ -63,18 +64,17 @@ Every protected mutation requires engagement scope plus a workflow authorization
 
 ## Quickstart
 
-Bun 1.5.0 and Docker are required. For tooling that needs Node, use Node 26.15.0 LTS from `.node-version`. Bootstrap in order:
+Bun 1.5.0 and Docker are required. For tooling that needs Node, use Node 26.15.0 LTS from `.node-version`.
 
 ```
 bun install --frozen-lockfile --ignore-scripts
-bun --bun run setup:local      # writes the ignored .env with generated credentials; prints nothing
-bun --bun run infra:up         # refuses to start without those generated credentials
-bun --bun run db:generate
-bun --bun run db:migrate
-bun --bun run db:roles         # separate API, worker, migration and report credentials
-bun --bun run db:seed
+bun --bun run setup            # settings, services, database, logins and sample data; safe to repeat
 bun --bun run dev              # api :3000, web :4200 proxying /api, worker
 ```
+
+`setup` runs these steps, which also work one by one: `setup:local` (writes the ignored `.env` with generated credentials), `infra:up`,
+`build:server`, `db:migrate`, `db:roles` and `db:seed`. When something does not work, run `bun --bun run setup:check`: it tries every service that
+the settings name and says what to repair.
 
 `docker-compose.yml` pins every service by digest and publishes on loopback only: PostgreSQL 18.6 (`:5432`), Redis 8.10 with AOF and `noeviction` (`:6379`), ClamAV 1.5.4 (`:3310`), Mailpit (`:1025`, UI `:8025`), RustFS (`:9000`, console `:9001`). The credentials in `.env.example` are development-only; never expose this environment publicly. If the Docker socket or `host.docker.internal` misbehaves on Windows, see [docs/runbooks/docker-windows-sockets.md](docs/runbooks/docker-windows-sockets.md).
 

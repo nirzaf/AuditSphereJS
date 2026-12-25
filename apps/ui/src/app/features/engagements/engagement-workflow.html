@@ -20,7 +20,7 @@
         <p>Financial statement audit · <time [attr.datetime]="audit.periodStart">{{ audit.periodStart }}</time>
           to <time [attr.datetime]="audit.periodEnd">{{ audit.periodEnd }}</time></p>
         <p>Accounting source: {{ audit.sourceMode === 'EXTERNAL_SOURCE' ? 'External source' :
-          audit.sourceMode === 'NATIVE_BOOKKEEPING' ? 'Native bookkeeping' : 'Unavailable for this period' }}</p>
+          audit.sourceMode === 'NATIVE_BOOKKEEPING' ? 'Books kept here' : 'Unavailable for this period' }}</p>
         @if (audit.schedule; as plan) {
           <details>
             <summary>Planned milestones</summary>
@@ -114,18 +114,22 @@
         <p>Gate readiness unavailable.</p>
       }
       @if (decisionMessage()) { <p [attr.role]="decisionFailed() ? 'alert' : 'status'" [class.error-text]="decisionFailed()">{{ decisionMessage() }}</p> }
-      <p>Completing tasks does not grant professional clearance or advance the engagement.</p>
+      <p>Completing a task approves nothing and does not move the engagement to the next stage.</p>
       <h5>Engagement tasks</h5>
       <ul aria-label="Engagement tasks">
         @for (task of native.tasks; track task.id) {
-          <li>{{ task.title }} · {{ task.status.replace('_', ' ') }}
-            · Current staffed owner: {{ task.staffedOwner || 'Unavailable' }}
+          <li><a [routerLink]="['/app/engagements', native.engagementId, 'workflow', 'tasks', task.id]">{{ task.title }}</a> · {{ taskStateLabel(task.status) }}
+            · {{ task.staffedOwner || 'Nobody yet' }}
             @if (task.dueDate) { · Due <time [attr.datetime]="task.dueDate">{{ task.dueDate }}</time> }
           </li>
         } @empty {
-          <li>No recorded tasks in this authorized engagement view.</li>
+          <li>No tasks yet. Create them from a template under Task plan, or add one here.</li>
         }
       </ul>
+      @if (!native.postRelease?.readOnly) {
+        @if (addingTask()) { <audit-workflow-task-create [engagementId]="native.engagementId" [phases]="workflowPhases" (created)="onWorkflowTaskCreated()" /> }
+        <button matButton type="button" [attr.aria-expanded]="addingTask()" (click)="addingTask.set(!addingTask())">{{ addingTask() ? 'Close' : 'Add a task' }}</button>
+      }
     </section>
   }
   @if (data(); as report) {

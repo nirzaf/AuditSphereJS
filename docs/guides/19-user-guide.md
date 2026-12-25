@@ -72,7 +72,8 @@ application refuses a step that comes too early and says what is missing.
 ## Good to know
 
 - **Time** records your hours. Another person approves them.
-- **My work** shows your tasks. A task that waits for another one says so.
+- **My work** shows your tasks. Open one to complete it, give it to somebody else, change the date or read its history. It says when it waits for
+  another task or for evidence. If a task with a condition does not apply, a manager cancels it with a reason and a second manager confirms it.
 - **Search** at the top finds clients, engagements and documents you may see.
 - Drafts marked as tab drafts stay in your browser tab only. Nothing is evidence before you submit it.
 - If the application says that an outcome is not confirmed, refresh before you repeat the action.

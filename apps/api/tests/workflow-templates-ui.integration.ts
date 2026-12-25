@@ -250,7 +250,7 @@ test('workflow templates move from a Partner draft through independent review to
     } });
     const before = await db.workflowTaskBinding.count({ where: { firmId, engagementId: matching.id } });
     const previewed = await value(await preview(matching.id, request));
-    assert.equal(previewed.previewOnly, true); // The conditional sign-off step is not yet executable.
+    assert.equal(previewed.previewOnly, false); // The conditional sign-off step becomes a task too (D-P109). It still has no owner.
     assert.equal(previewed.canExecute, false);
     assert.equal(previewed.canCreatePbcDrafts, false);
     assert.equal(previewed.milestonePlanId, milestone.id);
@@ -504,6 +504,66 @@ test('workflow templates move from a Partner draft through independent review to
       assert.equal(await db.workflowTaskBinding.count({ where: browserScope }), 2);
       assert.equal(await db.workflowTaskPlanEvidenceRule.count({ where: browserScope }), 1);
       assert.equal(await db.retainedPbcRequest.count({ where: browserScope }), 0);
+    }
+    // [D33] A step with a condition: its task is cancelled with a reason, and a second manager confirms that it does not apply.
+    {
+      const engagement = await db.engagement.create({ data: { firmId, clientId, name: 'Conditional tasks', serviceRoute: 'FinancialStatementAudit',
+        serviceProfileId: 'standard', periodStart: date('2027-01-01'), periodEnd: date('2027-12-31') } });
+      const here = { firmId, clientId, engagementId: engagement.id };
+      for (const [userId, role] of [[fixtureUser, 'APPROVER'], [partner2, 'APPROVER'], [preparer, 'PREPARER']] as const) {
+        await db.membership.create({ data: { ...here, userId, role } });
+        for (const capability of role === 'APPROVER' ? ['REVIEW_RESOLVE', 'FIELDWORK_WRITE', 'ENGAGEMENT_READ'] as const : ['FIELDWORK_WRITE', 'ENGAGEMENT_READ'] as const)
+          await db.roleGrant.create({ data: { ...here, userId, capability, grantedBy: fixtureUser } });
+      }
+      const step = { phase: 'AUDIT_PLANNING', instructions: '', requiredTask: true, suggestedStaffingLevel: 'AUDIT_MANAGER' };
+      const revisionId = await value(await post('/drafts', { ...definition('Listed clients'), serviceRoute: 'FinancialStatementAudit', steps: [
+        { ...step, stableKey: 'before', title: 'Read the file of last year', sortOrder: 1 },
+        { ...step, stableKey: 'listed', title: 'Check the listing rules', sortOrder: 2, applicabilityCondition: 'The client is listed.', dependsOnStepKeys: ['before'] },
+        { ...step, stableKey: 'after', title: 'Agree the timetable', sortOrder: 3, dependsOnStepKeys: ['listed'] },
+      ] }));
+      const { templateId: listed } = await db.workflowTemplateRevision.findFirstOrThrow({ where: { id: revisionId, firmId } });
+      await reviewWorkflowTemplate(actor(partner2), listed, revisionId, 1, 'Reviewed the conditional step.');
+      await publishWorkflowTemplate(actor(partner2), listed, revisionId, 2, 'Published the conditional step.');
+      const chosen = { templateRevisionId: revisionId, pbcOwners: [], evidenceSelections: [],
+        owners: ['before', 'listed', 'after'].map(stepKey => ({ stepKey, assigneeUserId: preparer })) };
+      const shown = await value(await preview(engagement.id, chosen));
+      assert.deepEqual([shown.canExecute, shown.steps[1].applicabilityCondition], [true, 'The client is listed.']);
+      const { taskIds } = await value(await execute({ ...chosen, expectedPreviewDigest: shown.previewDigest, idempotencyKey: randomUUID() }, engagement.id));
+      const [before, conditional, after] = taskIds as string[];
+      const act = (taskId: string, action: string, body: object) => fetch(`${origin}/api/ui/engagements/${engagement.id}/workflow/tasks/${taskId}/${action}`, {
+        method: 'POST', body: JSON.stringify(body), headers: { cookie, 'content-type': 'application/json', ...xsrf } });
+      const progress = async () => { const p = await ok(await fetch(`${origin}/api/ui/engagements/${engagement.id}/progress`, { headers: { cookie } }));
+        return [p.applicableRequired, p.completedRequired, p.notApplicable, p.steps.find((row: { taskId: string }) => row.taskId === conditional).state]; };
+      const queue = async () => (await ok(await fetch(`${origin}/api/ui/work/tasks?view=CANCELLED&engagementFilterId=${engagement.id}`, { headers: { cookie } })))
+        .tasks.map((row: Record<string, unknown>) => [row.taskId, row.appliesWhen, row.notApplicable, row.canConfirmNotApplicable]);
+      const why = { reason: 'The client is not listed.', expectedRevision: 1 };
+      assert.deepEqual(await progress(), [3, 0, 0, 'BLOCKED']);
+      // Only a cancelled task with a condition can be confirmed.
+      await failure(await act(conditional!, 'not-applicable', why), 400, 'protected-state.denied');
+      await value(await act(conditional!, 'cancel', why));
+      assert.deepEqual(await progress(), [3, 0, 0, 'BLOCKED']);
+      // Not by the person who cancelled it: neither the application nor the database accepts that.
+      const second = { reason: 'Checked: no listing.', expectedRevision: 2 };
+      assert.deepEqual(await queue(), [[conditional, 'The client is listed.', false, false]]);
+      await failure(await act(conditional!, 'not-applicable', second), 403, 'scope.denied');
+      const binding = await db.workflowTaskBinding.findFirstOrThrow({ where: { ...here, workTaskId: conditional! } });
+      await assert.rejects(db.$transaction(async tx => {
+        await tx.workflowTaskBinding.update({ where: { id: binding.id }, data: { revision: 3n } });
+        await tx.workflowTaskActivity.create({ data: { id: randomUUID(), ...here, workTaskId: conditional!, workflowTaskBindingId: binding.id,
+          kind: 'TASK_NOT_APPLICABLE', actorUserId: fixtureUser, taskRevision: 3n, occurredAt: new Date(), reason: 'Myself.' } });
+      }), /a second person confirms/);
+      await assert.rejects(server.confirmWorkflowTaskNotApplicable(actor(preparer), conditional!, second.reason, 2), refused('scope.denied'));
+      // A second manager confirms, twice with the same answer. The task no longer counts and no longer holds up the next one.
+      assert.equal(await server.confirmWorkflowTaskNotApplicable(actor(partner2), conditional!, second.reason, 2), true);
+      assert.equal(await server.confirmWorkflowTaskNotApplicable(actor(partner2), conditional!, second.reason, 2), true);
+      assert.deepEqual(await progress(), [2, 0, 1, 'NOT_APPLICABLE']);
+      assert.deepEqual(await queue(), [[conditional, 'The client is listed.', true, false]]);
+      await value(await act(after!, 'complete', { expectedRevision: 1 }));
+      await value(await act(before!, 'complete', { expectedRevision: 1 }));
+      assert.deepEqual(await progress(), [2, 2, 1, 'NOT_APPLICABLE']);
+      // Reopened, it counts again.
+      await value(await act(conditional!, 'reopen', { reason: 'The client will be listed after all.', expectedRevision: 3 }));
+      assert.deepEqual(await progress(), [3, 1, 0, 'PENDING']);
     }
     const executable = await value(await post('/drafts', { ...definition('Native task plan'), serviceRoute: 'FinancialStatementAudit', steps: [
       { ...basic.steps[0], evidenceRequirements: [], title: 'Confirm the audit scope' },

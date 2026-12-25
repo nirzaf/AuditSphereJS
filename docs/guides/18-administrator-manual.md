@@ -57,7 +57,7 @@ others. A rule can be stricter than the requirements, never looser.
 
 | What you see | What to do |
 | :--- | :--- |
-| Nobody can sign in | Ask the operator to check the server and the Microsoft sign-in |
+| Nobody can sign in | Ask the operator to run `bun run setup:check` on the server. It says which service or setting is wrong |
 | "The Microsoft 365 setup can only be changed while the operator has opened setup" | Ask the operator to open it ([how](../EXTERNAL-CONFIGURATION.md#changing-the-microsoft-365-setup)) |
 | "The outcome is not confirmed" | Do not repeat it at once. Refresh and look whether it was saved |
 | A closed file has to change | It cannot. The Engagement Partner opens a linked addendum |

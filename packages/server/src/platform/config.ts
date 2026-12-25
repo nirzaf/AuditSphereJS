@@ -35,26 +35,51 @@ const schema = z.object({
   /** The folder with the built interfaces (`dist`). Set, the API serves them; empty, another web server does. */
   WEB_ROOT: z.preprocess(value => value === '' ? undefined : value, z.string().min(1).optional()),
 });
-export function readConfiguration(env = process.env) {
-  const parsed = schema.safeParse({ ...env, DATABASE_URL: runtimeDatabaseUrl(env) });
-  if (!parsed.success) throw new Error(`Invalid configuration keys: ${parsed.error.issues.map(i => i.path.join('.')).join(', ')}`);
-  const config = parsed.data;
-  if (config.DEV_AUTH_ENABLED === 'true' && (!env.DEV_AUTH_TOKEN || env.DEV_AUTH_TOKEN.startsWith('replace-'))) throw new Error('Development authentication requires a generated local token');
-  if (config.NODE_ENV === 'production') {
-    if (config.DEV_AUTH_ENABLED === 'true' || env.DEV_AUTH_TOKEN) throw new Error('Development authentication is forbidden in production');
-    if (config.AUTH_PROVIDER !== 'entra' || config.STORAGE_PROVIDER !== 'graph') throw new Error('Production requires Entra identity and Graph storage');
-    if (new URL(config.WEB_ORIGIN).protocol !== 'https:') throw new Error('Production WEB_ORIGIN requires HTTPS');
-    for (const key of ['M365_TENANT_ID', 'M365_CLIENT_ID', 'M365_CLIENT_SECRET', 'ENTRA_API_AUDIENCE', 'ENTRA_API_SCOPE', 'ENTRA_BROWSER_CLIENT_ID', 'ENTRA_BROWSER_API_SCOPE', 'ENTRA_BROWSER_REDIRECT_URI', 'SHAREPOINT_DRIVE_ID', 'SHAREPOINT_FOLDER_ID', 'ONEDRIVE_DRIVE_ID', 'ONEDRIVE_FOLDER_ID', 'CLAMAV_HOST', 'CLAMAV_PORT']) if (!env[key]) throw new Error(`Missing production configuration: ${key}`);
-    if (!config.OBSERVABILITY_METRICS_TOKEN) throw new Error('Missing production configuration: OBSERVABILITY_METRICS_TOKEN');
+/** Without them a live installation cannot work. */
+const PRODUCTION_KEYS = ['M365_TENANT_ID', 'M365_CLIENT_ID', 'M365_CLIENT_SECRET', 'ENTRA_API_AUDIENCE', 'ENTRA_API_SCOPE', 'ENTRA_BROWSER_CLIENT_ID', 'ENTRA_BROWSER_API_SCOPE', 'ENTRA_BROWSER_REDIRECT_URI', 'SHAREPOINT_DRIVE_ID', 'SHAREPOINT_FOLDER_ID', 'ONEDRIVE_DRIVE_ID', 'ONEDRIVE_FOLDER_ID', 'CLAMAV_HOST', 'CLAMAV_PORT'];
+
+/** Every problem of the settings at once, in the order somebody would repair them. A message names a setting and never its value. */
+export function configurationProblems(env: NodeJS.ProcessEnv = process.env): string[] {
+  return examine(env).problems;
+}
+
+function examine(env: NodeJS.ProcessEnv) {
+  const problems: string[] = [];
+  const attempt = <T>(read: () => T): T | undefined => {
+    try { return read(); } catch (error) { problems.push((error as Error).message); return undefined; }
+  };
+  const url = attempt(() => runtimeDatabaseUrl(env));
+  const refused = problems.length > 0;
+  const parsed = schema.safeParse({ ...env, DATABASE_URL: url });
+  if (!parsed.success) {
+    // A refused database address is already named above.
+    const keys = [...new Set(parsed.error.issues.map(issue => issue.path.join('.')))].filter(key => key !== 'DATABASE_URL' || !refused);
+    if (keys.length) problems.push(`Invalid configuration keys: ${keys.join(', ')}`);
+  }
+  const production = env.NODE_ENV === 'production';
+  if (production && (env.DEV_AUTH_ENABLED === 'true' || env.DEV_AUTH_TOKEN)) problems.push('Development authentication is forbidden in production');
+  else if (env.DEV_AUTH_ENABLED === 'true' && (!env.DEV_AUTH_TOKEN || env.DEV_AUTH_TOKEN.startsWith('replace-')))
+    problems.push('Development authentication requires a generated local token');
+  if (production) {
+    if (env.AUTH_PROVIDER !== 'entra' || env.STORAGE_PROVIDER !== 'graph') problems.push('Production requires Entra identity and Graph storage');
+    if (parsed.success && new URL(parsed.data.WEB_ORIGIN).protocol !== 'https:') problems.push('Production WEB_ORIGIN requires HTTPS');
+    const missing = PRODUCTION_KEYS.filter(key => !env[key]);
+    if (!env.OBSERVABILITY_METRICS_TOKEN) missing.push('OBSERVABILITY_METRICS_TOKEN');
     // The worker signs nobody in and must not hold the key.
-    if (!config.PORTAL_SECOND_STEP_KEY && env.SERVICE_NAME !== 'auditsphere-worker') throw new Error('Missing production configuration: PORTAL_SECOND_STEP_KEY');
+    if (!env.PORTAL_SECOND_STEP_KEY && env.SERVICE_NAME !== 'auditsphere-worker') missing.push('PORTAL_SECOND_STEP_KEY');
+    if (missing.length) problems.push(`Missing production configuration: ${missing.join(', ')}`);
   }
-  staffOidcConfig(env);
-  tenantConsentConfig(env);
-  selectedSiteConfig(env);
-  feeInvoiceAutomationPolicy(env);
-  if (config.NOTIFICATION_PROVIDER === 'graph' && (!config.M365_MAIL_TENANT_ID || !config.M365_MAIL_CLIENT_ID || !config.M365_MAIL_CLIENT_SECRET || !config.M365_NOTIFICATION_SENDER)) {
-    throw new Error('Graph notifications require separate M365_MAIL credentials and M365_NOTIFICATION_SENDER');
-  }
-  return config;
+  for (const read of [staffOidcConfig, tenantConsentConfig, selectedSiteConfig, feeInvoiceAutomationPolicy]) attempt(() => read(env));
+  if (env.NOTIFICATION_PROVIDER === 'graph' && (!env.M365_MAIL_TENANT_ID || !env.M365_MAIL_CLIENT_ID || !env.M365_MAIL_CLIENT_SECRET || !env.M365_NOTIFICATION_SENDER))
+    problems.push('Graph notifications require separate M365_MAIL credentials and M365_NOTIFICATION_SENDER');
+  return { parsed, refused, problems: [...new Set(problems)] };
+}
+
+/** The settings, or one error that names everything to repair. */
+export function readConfiguration(env: NodeJS.ProcessEnv = process.env) {
+  const { parsed, problems, refused } = examine(env);
+  // A refused database address is reported alone, before anything else is judged.
+  if (refused) throw new Error(problems[0]);
+  if (problems.length || !parsed.success) throw new Error(problems.join('; '));
+  return parsed.data;
 }

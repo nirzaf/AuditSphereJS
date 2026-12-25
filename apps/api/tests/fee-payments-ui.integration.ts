@@ -1757,7 +1757,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
                   step264.requiredTask,step264.applicabilityCondition],['PUBLISHED',maker264,reviewedBy264,reviewedBy264,true,sourceCondition264]);
                 const input264={templateRevisionId:version264,owners:[{stepKey:stepKey264,assigneeUserId:assigned264}]};
                 const allBefore264=(await ok(await pbcWire182(plans264+'/preview',proposer264,input264))).value;
-                assert.deepEqual([allBefore264.previewOnly,allBefore264.canExecute],[true,false]);
+                assert.deepEqual([allBefore264.previewOnly,allBefore264.canExecute,allBefore264.nativeSimulatedConditionalPlanOnly],[false,true,undefined]); // An ordinary conditional task, without the simulation.
                 const retiredAfter264=await db.roleGrant.createMany({data:[
                   ...[maker264,reviewedBy264].map(userId=>({...pbcScope,userId,
                     capability:'NATIVE_WORKFLOW_SIMULATED_APPLICABILITY_MANAGE',grantedBy:fixtureUser})),
@@ -1778,7 +1778,7 @@ test('[AC-04] [AC-05] [AC-21] [AC-32] [AC-50] finance records partial and full f
                   [true,false,true,sourceCondition264,assigned264]);
                 assert.notEqual(approvedPlan264.previewDigest,allBefore264.previewDigest);
                 const noCompile264=(await ok(await pbcWire182(plans264+'/preview',confirmer264,input264))).value;
-                assert.deepEqual([noCompile264.previewOnly,noCompile264.canExecute],[true,false]);
+                assert.deepEqual([noCompile264.previewOnly,noCompile264.canExecute,noCompile264.nativeSimulatedConditionalPlanOnly],[false,true,undefined]); // An ordinary conditional task, without the simulation.
                 const exec264={...input264,expectedPreviewDigest:approvedPlan264.previewDigest,idempotencyKey:randomUUID()};
                 await assertDenied262(await pbcWire182(plans264+'/execute',proposer264,{...exec264,
                   expectedPreviewDigest:allBefore264.previewDigest}),[409]);

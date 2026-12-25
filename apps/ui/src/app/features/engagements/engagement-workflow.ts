@@ -39,6 +39,7 @@ export class EngagementWorkflow {
   readonly workflowPhases = WORKFLOW_PHASES;
   readonly decisions = WORKFLOW_DECISIONS;
   readonly nativeWorkflow = signal<NativeActiveWorkflow | null>(null);
+  readonly addingTask = signal(false);
   readonly data = signal<EngagementWorkflowReport | null>(null);
   readonly milestonePlan = signal<EngagementMilestonePlan | null>(null);
   readonly milestonePlanLoaded = signal(false);

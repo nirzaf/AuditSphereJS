@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
@@ -33,6 +33,7 @@ export function decodeNativeQueue(value: unknown, path: string) {
 }
 type Cursor = NonNullable<ReturnType<typeof decodeNativeQueue>['nextCursor']>;
 @Component({
+  selector: 'audit-native-work-queue',
   imports: [RouterLink, MatButtonModule, ...SHARED],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: [`
@@ -47,8 +48,10 @@ type Cursor = NonNullable<ReturnType<typeof decodeNativeQueue>['nextCursor']>;
   `],
   template: `
     <section aria-label="Operational tasks">
-      <audit-page-header title="Operational tasks" eyebrow="My work"
-        description="Tasks for your current assignments. Dates use UTC. Client requests and procedure reviews are separate." />
+      @if (!embedded()) {
+        <audit-page-header title="Operational tasks" eyebrow="My work"
+          description="Tasks for your current assignments. Dates use UTC. Client requests and procedure reviews are separate." />
+      }
       @if (scope()) {
         <nav aria-label="Operational task views">
           @for (option of views; track option[0]) {
@@ -69,7 +72,7 @@ type Cursor = NonNullable<ReturnType<typeof decodeNativeQueue>['nextCursor']>;
                 @if (row.unmetEvidencePrerequisites) { <small>Unmet evidence requirements: {{ row.unmetEvidencePrerequisites }}</small> }
               </div>
             </li>
-          } @empty { <li>No operational tasks match this view.</li> }</ul>
+          } @empty { <li>{{ view() === 'MY_TASKS' ? 'You have no open tasks.' : 'No tasks here.' }}</li> }</ul>
           @if (page.nextCursor; as next) {
             <button matButton type="button" [disabled]="resource.loading()" (click)="cursor.set(next)">Next tasks</button>
           }
@@ -80,6 +83,8 @@ type Cursor = NonNullable<ReturnType<typeof decodeNativeQueue>['nextCursor']>;
   `,
 })
 export class NativeWorkQueue {
+  /** Shown inside My work, which has its own heading. */
+  readonly embedded = input(false);
   private readonly availability = inject(WorkspaceAvailability);
   private readonly session = inject(SessionService);
   protected readonly views = views;

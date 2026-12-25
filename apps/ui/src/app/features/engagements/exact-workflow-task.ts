@@ -1,33 +1,39 @@
 import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { Api } from '../../core/api';
 import { guidPattern } from '../../core/contracts';
-import { arr, bool, date, guid, int, nullable, obj, str } from '../../core/decode';
+import { arr, bool, guid, obj, str } from '../../core/decode';
 import { SessionService } from '../../core/session';
 import { SHARED } from '../../core/ui';
+import { taskFacts, WorkflowTaskActions } from './workflow-task-actions';
 import { decodeTaskDependencies } from '../practice/workflow-task-dependencies';
 import { decodeEvidenceReceipt, decodeTaskEvidence } from '../practice/workflow-task-evidence';
 
 const exactTask = obj({ engagementId: guid, truncated: bool,
-  tasks: arr(obj({ id: guid, revision: int, title: str(300), phase: str(40), status: str(40), dueDate: nullable(date),
+  tasks: arr(obj({ ...taskFacts, phase: str(40),
     pendingPbc: (value: unknown, path: string) => value === undefined ? false : bool(value, path) }), 1) });
 
 @Component({
-  imports: [MatButtonModule, ...SHARED],
+  imports: [MatButtonModule, RouterLink, WorkflowTaskActions, ...SHARED],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section aria-label="Exact workflow task">
       <h2>Workflow task</h2>
+      @if (identity(); as ids) {
+        <p><a matButton routerLink="/app/work">My work</a><a matButton [routerLink]="['/app/engagements', ids.engagementId]">Engagement</a></p>
+      }
       @if (!identity()) { <p role="alert">Invalid engagement or task reference.</p> }
       @else if (revoked()) { <p role="alert">This task is no longer available in your current scope.</p> }
       @else {
         <audit-state [loading]="task.loading()" [error]="task.error()" label="workflow task" />
+        @if (outcome(); as last) { <audit-command-message [message]="last.message" [failed]="last.failed" /> }
         @if (currentTask(); as row) {
           <h3>{{ row.title }}</h3>
           @if (row.pendingPbc) { <p>Client documents are still required. A draft does not satisfy this task.</p> }
-          <p>{{ row.phase }} · <audit-status [value]="row.status" /> · Due {{ row.dueDate ?? 'not set' }}</p>
+          <p>{{ row.phase | codeLabel }} · <audit-status [value]="row.status" /> · Due {{ row.dueDate ?? 'not set' }}</p>
+          <audit-workflow-task-actions [engagementId]="identity()!.engagementId" [task]="row" (changed)="outcome.set($event); task.reload()" />
           <button matButton type="button" (click)="showOrdering.set(true)" [disabled]="showOrdering()">Review task ordering</button>
           <button matButton type="button" (click)="showEvidence.set(true)" [disabled]="showEvidence()">Review prerequisites</button>
           @if (showEvidence()) {
@@ -97,6 +103,7 @@ export class ExactWorkflowTask {
     return ids && staff ? { ...ids, key: JSON.stringify([staff, ids.engagementId, ids.taskId]) } : null;
   });
   protected readonly revoked = linkedSignal({ source: this.requestContext, computation: () => false });
+  protected readonly outcome = linkedSignal({ source: this.requestContext, computation: (): { message: string; failed: boolean } | null => null });
   protected readonly showOrdering = linkedSignal({ source: this.requestContext, computation: () => false });
   protected readonly showEvidence = linkedSignal({ source: this.requestContext, computation: () => false });
   protected readonly task = this.api.resource(() => {

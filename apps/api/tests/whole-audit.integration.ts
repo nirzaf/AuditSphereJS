@@ -305,6 +305,32 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
     // The signed letter goes through the virus scan too.
     scanner = await virusScanner();
 
+    // The manager adds a task on the engagement page and gives it to the senior, who finds it under My work and completes it.
+    { const { page, problems } = desk.manager, title = 'Agree the closing meeting';
+      await visit(page, `app/${e}`);
+      await page.getByRole('button', { name: 'Add a task' }).click();
+      await page.getByLabel('Task title').fill(title);
+      await page.getByRole('button', { name: 'Create the task' }).click();
+      await page.getByRole('link', { name: title }).click();
+      await page.getByRole('button', { name: 'Assign', exact: true }).click();
+      await page.getByLabel('New owner').selectOption({ label: 'Sam Senior' });
+      await page.getByRole('button', { name: 'Assign the task' }).click();
+      await page.getByText('The task has a new owner.').waitFor();
+      await photograph(page, 'task-actions', problems);
+      await wide(page);
+      const { page: own, problems: ownProblems } = desk.senior;
+      await visit(own, 'app/work');
+      await own.getByRole('link', { name: title }).waitFor();
+      await photograph(own, 'my-work', ownProblems);
+      await wide(own);
+      await own.getByRole('link', { name: title }).click();
+      await own.getByRole('button', { name: 'Complete task' }).click();
+      await own.getByText('The task is completed.').waitFor();
+      await own.getByRole('button', { name: 'Show history' }).click();
+      await own.getByText('Completed by Sam Senior').waitFor();
+      assert.equal((await db.workTask.findFirstOrThrow({ where: { engagementId, title } })).status, 'COMPLETED');
+    }
+
     // A sample of the payments from the bank. Nobody chooses the entries, and an exception stays.
     const samples = `${e}/samples`, submitSampled = async () => senior.post(`${e}/workprogram/procedures/${sampledCode}/submit`, { expected: { procedureId, revision: 0 },
       workPerformed: 'Payments compared with the bank statements.', evidenceReferences: ['WP-BANK'], conclusion: 'One payment is too high.' });

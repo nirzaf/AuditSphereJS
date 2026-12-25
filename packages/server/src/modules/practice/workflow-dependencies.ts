@@ -30,6 +30,7 @@ const MAX_REVISION = 9_007_199_254_740_991n;
 const MAX_VERSION = 2_147_483_647;
 const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
 const COMPLETED = 'COMPLETED', CANCELLED = 'CANCELLED';
+export const NOT_APPLICABLE = 'TASK_NOT_APPLICABLE';
 const GATE = (message: string) => refusal('gate.blocked', message);
 const PROTECTED = (message: string) => refusal('protected-state.denied', message);
 const GRAPH_BOUND = 'The required task graph exceeds the supported read bound. Refresh after the graph is reviewed.';
@@ -75,8 +76,10 @@ export function hasCycle(vertices: Iterable<string>, edges: Iterable<DependencyE
  * required predecessor is current, so an incomplete predecessor invalidates its whole downstream chain. No evidence rule
  * or PBC link is ported yet, so a completed task is otherwise current (D-P48).
  */
-export function currentCompletedBindings(completed: Iterable<string>, edges: DependencyEdge[]): Set<string> {
-  const current = new Set(completed);
+export function currentCompletedBindings(completed: Iterable<string>, allEdges: DependencyEdge[], notApplicable: ReadonlySet<string> = new Set()): Set<string> {
+  // A task that does not apply is settled whatever comes before it.
+  const edges = notApplicable.size ? allEdges.filter(edge => !notApplicable.has(edge.successorBindingId)) : allEdges;
+  const current = new Set([...completed, ...notApplicable]);
   const dependents = new Map<string, string[]>();
   for (const edge of edges) dependents.set(edge.predecessorBindingId, [...dependents.get(edge.predecessorBindingId) ?? [], edge.successorBindingId]);
   const invalid = [...new Set(edges.map(edge => edge.predecessorBindingId))].filter(id => !current.has(id));
@@ -85,6 +88,24 @@ export function currentCompletedBindings(completed: Iterable<string>, edges: Dep
     for (const successor of dependents.get(predecessor) ?? []) if (current.delete(successor)) invalid.push(successor);
   }
   return current;
+}
+
+/**
+ * How each cancelled task of the engagement ended at its current revision: the person who cancelled it, or a second person's
+ * confirmation that the conditional task does not apply (docs/parity D-P109). Reopening moves the revision on and voids both.
+ */
+export async function closedTasks(client: Client, firmId: string, engagementId: string) {
+  const rows = await client.$queryRaw<{ bindingId: string; kind: string; actorUserId: string }[]>`
+    SELECT b.id::text AS "bindingId", a.kind, a."actorUserId"::text AS "actorUserId"
+      FROM "WorkflowTaskBinding" b
+      JOIN "WorkTask" w ON w."firmId" = b."firmId" AND w.id = b."workTaskId" AND w.status = ${CANCELLED}
+      JOIN "WorkflowTaskActivity" a ON a."firmId" = b."firmId" AND a."workflowTaskBindingId" = b.id AND a."taskRevision" = b.revision
+     WHERE b."firmId" = ${firmId}::uuid AND b."engagementId" = ${engagementId}::uuid AND a.kind IN ('TASK_CANCELLED', ${NOT_APPLICABLE})
+     LIMIT ${MAX_TASKS + 1}`;
+  return {
+    notApplicable: new Set(rows.filter(row => row.kind === NOT_APPLICABLE).map(row => row.bindingId)),
+    cancelledBy: new Map(rows.filter(row => row.kind !== NOT_APPLICABLE).map(row => [row.bindingId, row.actorUserId])),
+  };
 }
 
 /** Bound tasks of one engagement by ordinal and binding id, at most 500 plus one to detect the bound. */
@@ -118,7 +139,8 @@ export async function taskPrerequisites(client: Tx, scope: EngagementScope & { f
     if (edges.some(edge => !bindings.has(edge.predecessorBindingId) || !bindings.has(edge.successorBindingId)))
       throw refusal('revision.stale', 'A required task changed while its prerequisites were read. Refresh before continuing.');
     const completed = new Set(tasks.filter(task => task.status === COMPLETED).map(task => task.bindingId));
-    const current = currentCompletedBindings([...completed].filter(id => !unmet.has(id)), edges);
+    const { notApplicable } = await closedTasks(client, firmId, engagementId);
+    const current = currentCompletedBindings([...completed].filter(id => !unmet.has(id)), edges, notApplicable);
     for (const { predecessorBindingId, successorBindingId } of edges) {
       if (!current.has(predecessorBindingId)) missing.set(successorBindingId, (missing.get(successorBindingId) ?? 0) + 1);
       // A dependent's recorded completion still protects it if its own evidence is no longer current.

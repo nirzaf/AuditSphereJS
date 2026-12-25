@@ -190,8 +190,7 @@ export async function inspectWorkflowPlan(tx: Tx, actor: EngagementActor, engage
     steps: stepsView, engagementStatus: document ? 'Active' : engagement.state };
   const eligibleState = engagement.client.status !== 'ARCHIVED' && !engagement.holds.length &&
     (engagement.state === 'LEAD_INGESTION' || uiEngagementStatus(engagement.state) === 'Active');
-  // Only this explicit test-only pilot may instantiate a conditional task. The existing
-  // documented PBC and general evidence planning branches still reject conditional steps.
+  // A conditional step becomes an ordinary task (docs/parity D-P109). This pin only belongs to the test-only simulation.
   const conditional = steps.filter(step => step.applicabilityCondition !== null);
   let conditionalPin: z.output<typeof conditionalCompilePin> | null = null;
   if (simulationPolicyId && guid.safeParse(simulationPolicyId).success &&
@@ -219,7 +218,8 @@ export async function inspectWorkflowPlan(tx: Tx, actor: EngagementActor, engage
   const supported = document ? input.deferPbcDrafts === true && wanted.size === 1 : evidence.every(row => row.kind === 'CURRENT_MATERIALITY_APPROVED') &&
     edges.length <= MAX_EDGES && edges.every(edge => edge.dependencyType === 'TASK_COMPLETED') &&
     !input.deferPbcDrafts && !input.evidenceSelections?.length &&
-    (conditionalPin !== null || steps.every(step => step.applicabilityCondition === null && step.pbcEntityScope === null && step.pbcArea === null &&
+    (conditionalPin !== null || steps.every(step => (step.applicabilityCondition === null || (step.requiredTask && !!step.applicabilityCondition.trim())) &&
+      step.pbcEntityScope === null && step.pbcArea === null &&
       step.pbcRequestedFormat === null && step.pbcControlTotals === null && step.pbcConfidentiality === null && step.pbcAcceptanceCriteria === null));
   // Never create a plan that pushes the complete engagement graph beyond its read limit.
   // Exclude only our own uncommitted inserts during the post-write check.

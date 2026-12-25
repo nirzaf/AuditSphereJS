@@ -203,7 +203,7 @@ export {
   milestoneWarnings, previewMilestones, saveMilestones,
 } from './modules/practice/statutory-milestones.js';
 export {
-  WORKFLOW_TASK_PHASES, cancelWorkflowTask, changeWorkflowTaskDueDate, completeWorkflowTask, createWorkflowTask, holdWorkflowTask,
+  WORKFLOW_TASK_PHASES, cancelWorkflowTask, changeWorkflowTaskDueDate, completeWorkflowTask, confirmWorkflowTaskNotApplicable, createWorkflowTask, holdWorkflowTask,
   reopenWorkflowTask, setWorkflowTaskAssignee, workflowTaskActivity, workflowTaskWorkspace,
 } from './modules/practice/workflow-tasks.js';
 export { changeWorkflowDependency, currentCompletedBindings, hasCycle, workflowDependencyReceipt, workflowDependencyWorkspace } from './modules/practice/workflow-dependencies.js';

@@ -8,6 +8,7 @@ import { test } from 'bun:test';
 import ts from 'typescript';
 import { Client } from 'pg';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { checkSetup } from '../src/platform/setup-check.js';
 import { applyLoginRights } from '../scripts/apply-login-rights.js';
 
 /**
@@ -56,6 +57,7 @@ const WITHHELD = new Map<string, string>([
   ...withheld('auditsphere_worker', 'Automatic fee-invoice drafting is off by default and does not work under this login. It checks letter and signed PDF bytes, which the worker may not read (docs/microsoft365/permission-matrix.md)', [
     'FeeInvoiceDraftOperation SELECT', 'FeeInvoiceDraftOperation INSERT', 'FeeInvoiceDraftOperation UPDATE', 'EngagementFeeAgreement SELECT',
     'FeeMilestone SELECT', 'FeeMilestone UPDATE', 'Firm UPDATE']),
+  ...withheld('auditsphere_api', 'The setup check reads it with the migration login', ['_prisma_migrations SELECT']),
   ...withheld('auditsphere_api', 'Only the worker sends queued mail', ['outbound_recipients_current EXECUTE']),
 ]);
 
@@ -115,6 +117,18 @@ test('every table and column the server uses is granted to the login that runs i
     writeFileSync(resolve(directory, '.env'), '', { mode: 0o600 });
     execFileSync(process.execPath, ['--no-env-file', resolve('packages/server/scripts/provision-local-roles.ts')],
       { cwd: directory, timeout: 45_000, stdio: 'ignore', env: { PATH: process.env.PATH, MIGRATION_DATABASE_URL: uri, DATABASE_URL: api.href } });
+    // The setup check says the same about this database as an operator would find out.
+    const about = async (item: string, settings: Record<string, string>) => {
+      const found = (await checkSetup(settings, { fetch: (() => assert.fail('no network')) as unknown as typeof fetch })).find(finding => finding.item === item)!;
+      return `${found.state}: ${found.text}`;
+    };
+    const updates = readdirSync('prisma/migrations', { withFileTypes: true }).filter(entry => entry.isDirectory()).length;
+    assert.equal(await about('Database', { DATABASE_URL: api.href }), 'ok: Reached, and the login can read the application tables.');
+    assert.equal(await about('Database version', { DATABASE_URL: api.href, MIGRATION_DATABASE_URL: uri }), `ok: All ${updates} database updates are installed.`);
+    const empty = new URL(uri);
+    empty.pathname = '/template1';
+    assert.match(await about('Database', { DATABASE_URL: empty.href }), /^problem: Reached, but it is empty\. Run "bun run db:migrate"/);
+    assert.match(await about('Database version', { DATABASE_URL: api.href, MIGRATION_DATABASE_URL: empty.href }), new RegExp(`^problem: ${updates} of ${updates} database updates are missing`));
     await client.connect();
     const { rows } = await client.query<{ name: string; login: string; rights: Right[] }>(`
       SELECT c.relname AS name, l.login, ARRAY(SELECT r FROM unnest($1::text[]) r WHERE has_table_privilege(l.login, c.oid, r)

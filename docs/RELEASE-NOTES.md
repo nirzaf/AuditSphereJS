@@ -3,6 +3,18 @@
 Newest first. Nothing here was deployed by the project. Installing a release is the firm's decision
 ([checklist](guides/09-release-checklist.md)).
 
+## 2026-12-25
+
+- **Tasks work on screen.** My work shows your tasks at once. On a task you complete it, give it to somebody else, change the due date, pause,
+  cancel or reopen it, and read its history. Managers add tasks on the engagement page.
+- **Tasks with a condition:** a template step such as "only for listed clients" becomes a task. If it does not apply, one manager cancels it
+  with a reason and a second one confirms it.
+- **Setup check:** `bun run setup:check` tries every service that the settings name and says in plain words what to repair. A wrong
+  configuration is reported completely, not one error at a time. `bun run setup` prepares a local installation in one step.
+- The Administration page starts with what needs attention.
+
+Migration `202612250001` lets conditional steps become tasks. An earlier release still reads the data, but refuses such plans.
+
 ## 2026-12-24
 
 **For the firm**
