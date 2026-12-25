@@ -40,6 +40,8 @@ export class EngagementWorkflow {
   readonly decisions = WORKFLOW_DECISIONS;
   readonly nativeWorkflow = signal<NativeActiveWorkflow | null>(null);
   readonly addingTask = signal(false);
+  /** For a team member who does the work but does not decide the stage. */
+  readonly teamTasks = signal<EngagementWorkflowTask[] | null>(null);
   readonly data = signal<EngagementWorkflowReport | null>(null);
   readonly milestonePlan = signal<EngagementMilestonePlan | null>(null);
   readonly milestonePlanLoaded = signal(false);
@@ -98,7 +100,7 @@ export class EngagementWorkflow {
         this.deciding.set(false);
         this.decisionMessage.set('');
         this.checklistError.set('');
-        this.nativeWorkflow.set(null);
+        this.nativeWorkflow.set(null); this.teamTasks.set(null);
         this.data.set(null);
         this.milestonePlan.set(null);
         this.milestonePlanLoaded.set(false);
@@ -175,6 +177,21 @@ export class EngagementWorkflow {
           this.checklistError.set(err.status === 403 || err.status === 404 ? '' : 'Phase checklists unavailable.');
         },
       });
+  }
+
+  private loadTeamTasks(id: string, generation: number): void {
+    const refused = () => { if (!this.destroyed && generation === this.session.invalidation()) this.error.set('The engagement workflow is not available to your role on this engagement.'); };
+    this.taskRequest = this.http.get<unknown>(`/api/ui/engagements/${id}/workflow/tasks`).pipe(timeout(15000)).subscribe({
+      next: value => {
+        if (this.destroyed || generation !== this.session.invalidation()) return;
+        try {
+          const workspace = decodeEngagementWorkflowTasks(value);
+          if (workspace.engagementId.toLowerCase() !== id) throw new Error('Engagement context mismatch');
+          this.teamTasks.set(workspace.tasks);
+        } catch { refused(); }
+      },
+      error: refused,
+    });
   }
 
   onWorkflowTaskCreated(): void {
@@ -285,7 +302,7 @@ export class EngagementWorkflow {
     this.decisionReviewed.set(false);
     const id = this.engagementId()?.toLowerCase();
     if (!id || !guidPattern.test(id)) {
-      this.nativeWorkflow.set(null);
+      this.nativeWorkflow.set(null); this.teamTasks.set(null);
       this.error.set('Invalid engagement identifier.');
       return;
     }
@@ -294,7 +311,7 @@ export class EngagementWorkflow {
     this.taskRequest?.unsubscribe();
     this.milestoneRequest?.unsubscribe();
     this.assignmentRequest?.unsubscribe();
-    this.nativeWorkflow.set(null);
+    this.nativeWorkflow.set(null); this.teamTasks.set(null);
     this.data.set(null);
     this.loading.set(true);
     this.error.set('');
@@ -334,11 +351,8 @@ export class EngagementWorkflow {
             this.session.clear();
             return;
           }
-          this.error.set(
-            err.status === 403
-              ? 'The engagement workflow is not available to your role on this engagement.'
-              : 'Engagement workflow unavailable.',
-          );
+          if (err.status === 403) this.loadTeamTasks(id, generation);
+          else this.error.set('Engagement workflow unavailable.');
         },
       });
   }

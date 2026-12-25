@@ -9,7 +9,8 @@ import { blocked, denied, digest, stale } from './period-journal.js';
 
 const date = (d: Date) => d.toISOString().slice(0, 10);
 
-async function packageScope(actor: Actor, engagementId: string) {
+/** Who prepares the accounts of an engagement: packages, reconciliations and specialist schedules. */
+export async function packageScope(actor: Actor, engagementId: string) {
   if (!actor.staff) throw denied();
   await requireStaffSession(db, actor);
   const scope = await requireIntakeScope(db, actor, engagementId, false);

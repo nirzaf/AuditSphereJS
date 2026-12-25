@@ -461,6 +461,23 @@ describe('Engagement workflow saved milestone display', () => {
     fixture.destroy();
   });
 
+  it('shows the tasks of the team to somebody who does not decide the stage', () => {
+    const { fixture, http, path } = nativeStage('FIELDWORK_EXECUTION', 'AUDIT_FIELDWORK', 'Audit fieldwork');
+    const host = fixture.nativeElement as HTMLElement, refuse = () => { http.expectOne(path).flush({ code: 'scope.denied' }, { status: 403, statusText: 'Forbidden' }); };
+    refuse();
+    http.expectOne(path + '/tasks').flush({ engagementId, truncated: false, tasks: [{ id: savedPlan.id, title: 'Count the stock', phase: 'AUDIT_FIELDWORK', ordinal: 1,
+      status: 'IN_PROGRESS', assigneeUserId: null, assigneeDisplayName: null, revision: 1, dueDate: null, fsliCode: null }] });
+    fixture.detectChanges();
+    expect(host.querySelector('li a')!.getAttribute('href')).toBe(`/app/engagements/${engagementId}/workflow/tasks/${savedPlan.id}`);
+    expect(host.querySelector('[role=alert]')).toBeNull();
+    fixture.componentInstance.load();
+    refuse();
+    http.expectOne(path + '/tasks').flush({}, { status: 403, statusText: 'Forbidden' });
+    fixture.detectChanges();
+    expect(host.querySelector('[role=alert]')!.textContent).toContain('not available to your role');
+    http.verify();
+  });
+
   it('records a reviewed decision once and shows the refusal of the server in words', () => {
     const { fixture, http, path } = nativeStage('PARTNER_APPROVAL', 'PARTNER_SIGNOFF', 'Partner sign-off');
     const gate = { command: 'AUTHORIZE_FINAL_REPORT', unmet: [] as string[] };

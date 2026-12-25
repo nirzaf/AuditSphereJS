@@ -10,8 +10,8 @@ legal approval. All checks use synthetic data.
 
 | Result | Criteria |
 | :--- | ---: |
-| Works, and a test asserts it | 268 |
-| Works, but no test asserts exactly this | 14 |
+| Works, and a test asserts it | 269 |
+| Works, but no test asserts exactly this | 13 |
 | Done in another way on purpose | 9 |
 | A part is missing | 3 |
 | Needs an outside service | 4 |
@@ -58,7 +58,6 @@ legal approval. All checks use synthetic data.
 | [T063](../../docs/tasks/05-commercial/T063-dual-key.md) Implement the atomic dual-key gate | AC2 | Lifecycle locks the engagement. Evidence drift is tested sequentially (tests/billing-gates.integration.ts), no concurrent race. | [lifecycle.ts](../../packages/server/src/modules/governance/lifecycle.ts) |
 | [T091](../../docs/tasks/08-fieldwork/T091-workprogram-instances.md) Instantiate engagement workprograms from approved snapshots | AC3 | Statement lines link AR and fieldwork with the engagement ID. No test follows these links. | [statements.html](../../apps/ui/src/app/features/engagements/statements.html) |
 | [T096](../../docs/tasks/08-fieldwork/T096-analytical-review.md) Implement comparative analytical-review templates | AC2 | Stale by client input generation, not TB version identity. No server test for analytical records. | [analytical-inspection.ts](../../packages/server/src/modules/fieldwork/analytical-inspection.ts) |
-| [T096](../../docs/tasks/08-fieldwork/T096-analytical-review.md) Implement comparative analytical-review templates | AC3 | Commentary and evidence reference always mandatory; test only covers a blank reason. | [analytical-preparation-input.ts](../../packages/server/src/modules/fieldwork/analytical-preparation-input.ts) |
 | [T098](../../docs/tasks/08-fieldwork/T098-sampling-population.md) Define immutable sampling populations and execution records | AC2 | A changed source digest refuses the schedule. No test changes the source. | [migration.sql](../../prisma/migrations/202612170174_native_tb_account_schedules/migration.sql) |
 | [T103](../../docs/tasks/08-fieldwork/T103-adjustment-drafts.md) Implement audit adjustment proposals separate from the firm ledger | AC2 | Lines go only to client adjustment tables. No test attempts a practice-ledger account. | [adjustments.ts](../../packages/server/src/modules/fieldwork/adjustments.ts) |
 | [T105](../../docs/tasks/08-fieldwork/T105-differences-register.md) Track unadjusted differences and significant estimates | AC1 | No threshold filter; concerns are displayed. No test reads the concern text back. | [native-uncorrected-differences.ts](../../apps/ui/src/app/features/audit/native-uncorrected-differences.ts) |
@@ -120,7 +119,7 @@ legal approval. All checks use synthetic data.
 | [T093](../../docs/tasks/08-fieldwork/T093-adhoc-steps.md) Add ad-hoc procedures with provenance and review impact | AC1, AC2, AC3 | [acceptance-workprogram.integration.ts](../../tests/acceptance-workprogram.integration.ts), [audit-workprogram-catalogue-ui.integration.ts](../../apps/api/tests/audit-workprogram-catalogue-ui.integration.ts), [canonical-state-derivation.integration.ts](../../tests/canonical-state-derivation.integration.ts) |
 | [T094](../../docs/tasks/08-fieldwork/T094-evidence-digital.md) Link exact digital evidence versions to workpaper steps | AC1, AC2 | [document-version.integration.ts](../../tests/document-version.integration.ts) |
 | [T095](../../docs/tasks/08-fieldwork/T095-evidence-physical.md) Capture physical evidence file, box and shelf references | AC1, AC2, AC3 | [acceptance-workprogram.integration.ts](../../tests/acceptance-workprogram.integration.ts), [fee-payments-ui.integration.ts](../../apps/api/tests/fee-payments-ui.integration.ts), [whole-audit.integration.ts](../../apps/api/tests/whole-audit.integration.ts) |
-| [T096](../../docs/tasks/08-fieldwork/T096-analytical-review.md) Implement comparative analytical-review templates | AC1 | [analytical-preparation-input.test.ts](../../packages/server/tests/analytical-preparation-input.test.ts) |
+| [T096](../../docs/tasks/08-fieldwork/T096-analytical-review.md) Implement comparative analytical-review templates | AC1, AC3 | [analytical-preparation-input.test.ts](../../packages/server/tests/analytical-preparation-input.test.ts) |
 | [T097](../../docs/tasks/08-fieldwork/T097-going-concern.md) Implement the mandatory going-concern assessment workflow | AC1, AC2, AC3 | [acceptance-workprogram.integration.ts](../../tests/acceptance-workprogram.integration.ts) |
 | [T098](../../docs/tasks/08-fieldwork/T098-sampling-population.md) Define immutable sampling populations and execution records | AC1, AC3 | [fee-payments-ui.integration.ts](../../apps/api/tests/fee-payments-ui.integration.ts) |
 | [T099](../../docs/tasks/08-fieldwork/T099-sampling-mus.md) Implement Monetary Unit Sampling using approved golden examples | AC1, AC2, AC3 | [sample-selection.test.ts](../../packages/server/tests/sample-selection.test.ts) |

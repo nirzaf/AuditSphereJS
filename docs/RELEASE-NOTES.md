@@ -11,6 +11,8 @@ Newest first. Nothing here was deployed by the project. Installing a release is 
   cancel or reopen it, and read its history. Managers add tasks on the engagement page.
 - **Tasks with a condition:** a template step such as "only for listed clients" becomes a task. If it does not apply, one manager cancels it
   with a reason and a second one confirms it.
+- **The engagement page leads to the accounts:** financial package, reconciliation, specialist schedule and analytical review. They had no link before.
+  Team members see the tasks of the engagement there.
 - **Setup check:** `bun run setup:check` tries every service that the settings name and says in plain words what to repair. A wrong
   configuration is reported completely, not one error at a time. `bun run setup` prepares a local installation in one step.
 - The Administration page starts with what needs attention.

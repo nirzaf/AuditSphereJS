@@ -12,6 +12,16 @@
   @if (error()) {
     <p role="alert">{{ error() }}</p>
   }
+  @if (teamTasks(); as tasks) {
+    <p>The manager and the Partner decide the stage. These are the tasks of the team.</p>
+    <ul aria-label="Engagement tasks">
+      @for (task of tasks; track task.id) {
+        <li><a [routerLink]="['/app/engagements', engagementId(), 'workflow', 'tasks', task.id]">{{ task.title }}</a> · {{ taskStateLabel(task.status) }}
+          · {{ task.assigneeDisplayName || 'Nobody yet' }}
+          @if (task.dueDate) { · Due <time [attr.datetime]="task.dueDate">{{ task.dueDate }}</time> }</li>
+      } @empty { <li>No tasks yet.</li> }
+    </ul>
+  }
   @if (nativeWorkflow(); as native) {
     <section class="phase-card" aria-labelledby="active-workflow-heading">
       <h4 id="active-workflow-heading">{{ native.canonicalLabel }}</h4>

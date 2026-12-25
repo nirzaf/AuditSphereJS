@@ -324,6 +324,20 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
     assert.ok(['leads', 'pipeline', 'resources', 'settings'].every(entry => menus.partner!.includes(entry)), String(menus.partner));
     assert.ok(['accounting', 'my-work', 'portfolio', 'time'].every(entry => menus.senior!.includes(entry)), String(menus.senior));
 
+    // The engagement page offers the preparation of the accounts exactly to the people for whom those pages open.
+    const preparation = ['financial-package-inputs', 'reconciliation-preparation', 'specialist-preparation', 'analytical-preparation'], preparers: string[] = [];
+    for (const [name, person] of Object.entries({ partner, manager, senior, associate })) {
+      const { canPrepareAccounting } = await read(person, e);
+      if (canPrepareAccounting) preparers.push(name);
+      const answers = await Promise.all(preparation.map(async page => (await person.get(`${e}/${page}`)).status));
+      assert.deepEqual(answers, preparation.map(() => canPrepareAccounting ? 200 : 403), name);
+    }
+    assert.ok(preparers.includes('senior'), String(preparers));
+    { const { page } = desk.senior;
+      await visit(page, `app/${e}`);
+      await page.getByRole('link', { name: 'Build financial package' }).click();
+      await page.getByRole('heading', { level: 1, name: /package/i }).waitFor(); }
+
     // The manager adds a task on the engagement page and gives it to the senior, who finds it under My work and completes it.
     { const { page, problems } = desk.manager, title = 'Agree the closing meeting';
       await visit(page, `app/${e}`);
@@ -664,7 +678,7 @@ test('[D33] a small firm takes one audit from the enquiry to the closed file', {
     const closed = await read(senior, `${e}/progress`);
     assert.deepEqual([closed.canonicalStage, closed.gateOpen, closed.gates], ['ARCHIVED_READ_ONLY', false, []]);
     assert.deepEqual(await ok(await contact.get('/bundles')), { bundles: [] });
-    // The readiness panel tells the manager that commercial evidence is for other roles.
-    assert.deepEqual(Object.values(desk).flatMap(place => place.problems).filter(problem => !problem.endsWith('/onboarding-readiness answered 403')), []);
+    // The readiness panel tells the manager that commercial evidence is for other roles, and the senior sees tasks instead of the stage decision.
+    assert.deepEqual(Object.values(desk).flatMap(place => place.problems).filter(problem => !/\/(onboarding-readiness|workflow) answered 403$/.test(problem)), []);
   } finally { await scanner?.close(); await browser.close(); }
 }));

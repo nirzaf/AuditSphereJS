@@ -3,6 +3,7 @@
   eyebrow="Practice"
   description="Team availability, skills, certifications and planned allocation by week. Planned and approved-actual utilization are shown separately; over-allocation is flagged, never hidden. Weeks start on Sunday; the working week is Sunday to Thursday."
 />
+<p><a matButton routerLink="/app/practice/forecasts">Forecast of remaining effort</a></p>
 <form class="inline-form filter-bar" [formRoot]="rangeFields" aria-label="Grid range">
   <label>First week <input type="date" [formField]="rangeFields.start" /></label>
   <label>Weeks <input type="number" [formField]="rangeFields.weeks" /></label>

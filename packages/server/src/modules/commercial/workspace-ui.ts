@@ -1,3 +1,5 @@
+import { menuEntries } from '../../platform/menu-hint.js';
+import { accountingPreparationScope } from '../fieldwork/public.js';
 import { portalIntentView } from './activation-evidence.js';
 import { canReviewActivation } from '../governance/public.js';
 import { overduePriorFees } from '../practice/public.js';
@@ -98,6 +100,7 @@ export async function engagementWorkspace(actor: StaffSessionActor, engagementId
     db.engagementHold.count({ where: { ...where, releasedAt: null } }),
     db.engagementHold.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: holdPage * holdPageSize, take: holdPageSize }),
   ], { isolationLevel: 'RepeatableRead' });
+  const canPrepareAccounting = (await menuEntries([[['accounting'], () => accountingPreparationScope(actor, engagementId)]])).length > 0;
   const canActivate = engagement.state === 'LEAD_INGESTION' && await canReviewActivation(db, actor, engagementId, engagement.clientId);
   // R23-D03: whether this audit client also buys a service that needs an independence check.
   const servicesToAuditClient = engagement.serviceRoute === AUDIT &&
@@ -115,7 +118,7 @@ export async function engagementWorkspace(actor: StaffSessionActor, engagementId
     status: uiEngagementStatus(engagement.state), periodStart: uiDate(engagement.periodStart), periodEnd: uiDate(engagement.periodEnd),
     createdAt: engagement.createdAt.toISOString(), generation: String(row.version),
     professionalWorkBlocked: uiProfessionalWorkBlocked(engagement.state),
-    canActivate, canViewClientProfile: true, canPrepareAccounting: false,
+    canActivate, canViewClientProfile: true, canPrepareAccounting,
     holdMetrics: { total, active, released: total - active }, paging: { holdPage, holdPageSize },
     holds: holds.map(hold => ({ id: hold.id, kind: hold.kind, reason: hold.reason, released: hold.releasedAt !== null,
       createdAt: hold.createdAt.toISOString(), releasedAt: hold.releasedAt?.toISOString() ?? null })),

@@ -36,6 +36,10 @@ test('no denominator is retained explicitly; six-place ties round to even, overf
   expect(() => from({ currentAmount: '0.1234567' })).toThrow();
   expect(() => from({ currentAmount: '1e3' })).toThrow();
 });
+test('a review without a comment or without a reference to its evidence is refused', () => {
+  for (const missing of [{ evidenceReference: ' ' }, { reason: '' }, { fields: { ...fields, explanation: '  ' } }])
+    expect(() => projectAnalyticalPreparation(scope, decodeAnalyticalPreparation({ ...command, ...missing }, 'preview').fields)).toThrow();
+});
 test('binds exact raw source fields and epoch but not assent; conflicting UI duplicate fields refuse', () => {
   const duplicated = { ...fields, reason: ' Review fictional data ', evidenceReference: command.evidenceReference };
   const a = decodeAnalyticalPreparation({ ...command, fields: duplicated }, 'preview');

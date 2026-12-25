@@ -34,3 +34,4 @@ export { workprogramReviewTiming } from './workprogram-review-timing.js';
 export { checkedRepresentation, confirmationResults, sharedManagementLetter } from './release-correspondence.js';
 export { memorandumSummary, type MemorandumSection } from './memorandum-summary.js';
 export { accountingMenu } from './accounting-menu.js';
+export { packageScope as accountingPreparationScope } from './package-inputs.js';
