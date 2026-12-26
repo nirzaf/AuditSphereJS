@@ -10,7 +10,7 @@ professional, legal or finance approval, and nothing was deployed.
 | Requirements of `requirements.html` | 283 of 314 implemented and verified, 30 partial, 1 unverified, none missing | [Traceability register](parity/traceability/README.md) |
 | Criteria of the older task list | 285 of 298 have a test, 9 are done in another way on purpose, 4 need an outside service | [Task comparison](guides/17-task-reconciliation.md) |
 | One audit from the enquiry to the closed file | Runs through the real routes and screens, with the rights the application gave and the deployed database logins | [Evidence](evidence/C17/whole-audit-2026-12-24.md) |
-| Pages and commands can be reached | 590 of the 592 changing commands have a place on a screen, compared by their addresses. The most important ones are used in one whole audit in the browser. Two administrator functions for live Microsoft 365 have no screen | [Parity register](parity/README.md), D-P110 to D-P117 |
+| Pages and commands can be reached | The 592 changing commands were compared with the screens by their addresses. The old repair request for stored files has no button, because no job carries it out. The most important ones are used in one whole audit in the browser. | [Parity register](parity/README.md), D-P110 to D-P118 |
 | Installation on a clean copy | Partly proven. `bun run setup` as one command stopped at `infra:up`, because the test machine may not download the mail catcher. PostgreSQL, Redis, RustFS and the virus scanner were then started by hand, and the other steps passed one by one; settings, migrations, rights and seed also passed a second time. The API then answered as ready. One uninterrupted run is still to be done on a machine that can download all images | `bun run setup:check` |
 | Business rules that the firm changes itself | 31 settings with limits, history and approval | [Settings guide](guides/16-settings.md) |
 
@@ -34,7 +34,7 @@ Each item names its check in [External configuration](EXTERNAL-CONFIGURATION.md)
 
 The project owner asked for these choices. Each can be changed later.
 [Delegated product choices](decisions/D33-delegated-product-choices.md) lists them with their reasons, and the
-[parity register](parity/README.md) (D-P80 to D-P117) the differences from the original application.
+[parity register](parity/README.md) (D-P80 to D-P118) the differences from the original application.
 
 ## What people must still do
 
@@ -51,7 +51,8 @@ The project owner asked for these choices. Each can be changed later.
 
 - The scan of a signed representation letter is checked by a person. The application verifies no signature on it.
 - Somebody who is placed on a team below their role in the firm can do the procedures, but not findings, confirmations and similar records.
-- Two administrator functions have no screen: moving stored client files, and choosing a second SharePoint archive. Both need live Microsoft 365.
+- AuditSphere does not move files between storages. Documents from a trial with the local test storage must be uploaded again in live use.
+- AuditSphere writes the list for a second SharePoint archive, but does not upload the files. A second library can also not be checked while the library for the daily work is active.
 - The period of a client whose books the firm keeps itself cannot be closed. An ordinary audit client is not affected.
 - The progress list can show the old stage for up to 30 seconds after a decision.
 - Searching the Microsoft directory from the administrator pages is not available in production; people are bound by their identity.

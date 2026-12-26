@@ -357,6 +357,7 @@ export async function getRecordsArchive(actor: StaffSessionActor, archiveId: str
       completenessStatus: latestManifest?.completenessStatus ?? null,
       completenessException: latestManifest?.completenessException ?? null,
       canBuild,
+      canPrepareCopy: canManageArchive && canExport,
       canReview,
       canExport,
       entries,
@@ -378,7 +379,7 @@ export async function getRecordsArchive(actor: StaffSessionActor, archiveId: str
           latestFileReadBackAt: null,
           permissionReadBackAt: null,
           note: localArchiveCopyStatus(latestCopy)
-            ? 'Secondary SharePoint archive copy verification plan recorded; external Graph upload/read-back awaits configured SharePoint credentials.'
+            ? 'The list of files with their checksums is ready. AuditSphere does not upload them: copy the files to the second library and compare them with the list.'
             : 'The stored copy result lacks verified file and permission receipts. Review the operation before relying on this copy.',
         }
         : null,

@@ -65,7 +65,7 @@ export const decodeArchiveCommercialBundlePage = obj({ archiveId: guid, engageme
 export const decodeArchive = obj({ id: guid, engagementId: guid, status: text, createdAt: instant, profileId: text, profileVersion: int, manifestVersion: nullable(int),
   manifestStatus: nullable(text), manifestDigest: nullable(text), completenessStatus: nullable(text), completenessException: nullable(text), canExport: bool,
   entries: arr(obj({ ordinal: int, entryKind: text, relativeName: text, contentHash: text, byteCount: int }), 100), totalEntryCount: nat, nextOrdinal: nullable(int), activeHoldCount: nat,
-  observedProtection: nullable(text), desiredLabel: nullable(text), observedLabel: nullable(text), actionState: nullable(text), externalReference: nullable(text), canBuild: bool,
+  observedProtection: nullable(text), desiredLabel: nullable(text), observedLabel: nullable(text), actionState: nullable(text), externalReference: nullable(text), canBuild: bool, canPrepareCopy: bool,
   secondarySharePointCopy: nullable(obj({ state: oneOf('NOT_REQUESTED', 'REQUESTED', 'OBSERVED', 'BLOCKED_EXTERNAL'),
     operationId: nullable(guid), targetRevision: nullable(int), manifestVersion: nullable(int), manifestSha256: nullable(sha256),
     latestFileReadBackAt: nullable(instant), permissionReadBackAt: nullable(instant), note: text })),
@@ -572,6 +572,11 @@ export class ReleaseCandidate {
         @if (actionError()) { <p role="alert">{{ actionError() }}</p> }
         @if (a.actionState === 'REQUESTED') { <p>Records action requested; this is not evidence of Purview protection.</p> }</section>
       <section class="panel secondary-copy" aria-labelledby="secondary-copy"><h2 id="secondary-copy">SharePoint secondary access copy</h2>
+        @if (a.canPrepareCopy) {
+          <p>AuditSphere writes the exact list of files with their checksums for the second library of this client. It does not upload them.</p>
+          <button matButton="outlined" type="button" [disabled]="copyCommand.busy()" (click)="prepareCopy(a)">{{ a.secondarySharePointCopy ? 'Prepare a new file list' : 'Prepare the file list' }}</button>
+          <audit-command-message [message]="copyCommand.message()" [failed]="copyCommand.failed()" />
+        }
         @if (a.secondarySharePointCopy; as copy) {
           <dl class="facts"><dt>Recorded state</dt><dd>{{ copy.state }}</dd><dt>Operation</dt><dd>{{ copy.operationId ?? '—' }}</dd>
             <dt>Target revision</dt><dd>{{ copy.targetRevision ?? '—' }}</dd><dt>Manifest</dt><dd>{{ copy.manifestVersion ?? '—' }} · <code>{{ copy.manifestSha256 ?? '—' }}</code></dd>
@@ -740,6 +745,14 @@ export class ArchiveRecord {
     return copy?.operationId === record.operationId && archive.id === record.archiveId &&
       copy.manifestVersion === record.manifestVersion && copy.manifestSha256 === record.manifestSha256 &&
       copy.targetRevision === record.targetRevision;
+  }
+  readonly copyCommand = new CommandState(this.api);
+  async prepareCopy(archive: ReturnType<typeof decodeArchive>): Promise<void> {
+    if (!archive.canPrepareCopy || this.archive() !== archive || this.copyCommand.busy()) return;
+    this.copyCommand.uncertain.set(false);
+    await this.copyCommand.run('/api/ui/records/archive-copies', { archiveId: archive.id, reviewed: true }, 'The file list is ready. Read it below.');
+    // A list is only written, never overwritten, so the page shows after an unknown outcome what arrived.
+    if (this.archive() === archive && (this.copyCommand.uncertain() || !this.copyCommand.failed())) this.refresh();
   }
   async readCopyEvidence(archive: ReturnType<typeof decodeArchive>): Promise<void> {
     const operationId = archive.secondarySharePointCopy?.operationId, actor = this.session.current(), epoch = this.session.invalidation();

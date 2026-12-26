@@ -3,6 +3,12 @@
 Newest first. Nothing here was deployed by the project. Installing a release is the firm's decision
 ([checklist](guides/09-release-checklist.md)).
 
+## 2026-12-26
+
+- **File storage** (Administration) shows where the documents are and ends uploads that were never finished. It does not move files.
+- **Second SharePoint archive** (Administration) chooses the library and the staff group for the archive copies of each client. The page of an archive
+  prepares the list of files with their checksums. The copy itself is made by hand.
+
 ## 2026-12-25
 
 - **The menu shows every area you can work in:** clients and leads, resources, accounting, group accounts, reviews, finance and time, the libraries

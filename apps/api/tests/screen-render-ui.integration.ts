@@ -29,6 +29,7 @@ const routes: readonly ScreenRoute[] = [
   { path: 'app/administration/access-review', as: 'admin' },
   { path: 'app/administration/oversight-access', as: 'admin' },
   { path: 'app/administration/microsoft365', as: 'admin', redirect: 'app/administration/microsoft365/tenant-connection' },
+  { path: 'app/administration/microsoft365/second-archive', as: 'admin' }, { path: 'app/administration/file-storage', as: 'admin' },
   { path: 'app/administration/microsoft365/tenant-connection', as: 'admin' }, { path: 'app/operations', as: 'admin' },
   { path: 'app/profile', as: 'partner' }, { path: 'app/work', as: 'partner' }, { path: 'app/overview', as: 'partner', redirect: 'app', pending: 'the portfolio shows the source gate: progress needs task and lifecycle evidence for the planning engagement' },
   { path: 'app/audit/library', as: 'partner' },

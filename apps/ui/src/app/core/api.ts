@@ -23,7 +23,8 @@ export interface Resource<T> {
 }
 
 const REASONED = new Set(['gate.blocked', 'state.conflict', 'scope.changed', 'group.retired', 'external.unconfigured', 'access.limit', 'roles.identity-conflict',
-  'verification.required', 'workflow.queue-day-changed']);
+  'verification.required', 'workflow.queue-day-changed',
+  'archive.copy-target-missing', 'archive.copy-target-stale', 'archive.copy-target-working-library', 'archive.copy-resource-unverified', 'archive.copy-staff-unverified', 'archive.manifest-not-reviewed']);
 
 /**
  * Reads are cancellable, session-bound and decoded; commands send exactly once with antiforgery (via HttpClient's

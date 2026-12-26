@@ -169,6 +169,51 @@ async function authorizeArchiveRead(tx: Prisma.TransactionClient, actor: StaffSe
   return { archive, canManage };
 }
 
+/** What an administrator chooses from: the activated archive libraries, the staff groups and the clients with their present destination. */
+export async function archiveCopyDestinations(actor: StaffSessionActor) {
+  return db.$transaction(async (tx) => {
+    const { firmId } = actor;
+    await lockArchiveFirm(tx, firmId);
+    await requireStaffSession(tx, actor);
+    if (!(await isFirmAdmin(tx, actor))) throw new UiError(403, 'scope.denied', 'Current firm-wide Administrator access is required.');
+    const activated = await tx.m365SecondaryArchiveResource.findMany({ where: { firmId }, orderBy: [{ activatedAt: 'desc' }, { id: 'desc' }], take: 100 });
+    const place = (row: { tenantId: string; siteId: string; driveId: string; root: string }) => JSON.stringify([row.tenantId.toLowerCase(), row.siteId, row.driveId, row.root]);
+    const resources = new Map<string, { id: string; displayUrl: string; tenantId: string; siteId: string; driveId: string; rootFolderId: string; activatedAt: string; blocker: string | null }>();
+    for (const row of activated) {
+      const { id, displayUrl, tenantId, siteId, driveId, rootFolderId } = row, key = place({ tenantId, siteId, driveId, root: rootFolderId });
+      if (resources.has(key)) continue;
+      let blocker: string | null = null;
+      try {
+        await rejectKnownWorkingDrive(tx, firmId, driveId);
+        await requireActivation(tx, firmId, { tenantId, siteId, driveId, libraryRootItemId: rootFolderId, staffGroupId: '' });
+      } catch (error) {
+        if (!(error instanceof UiError) || error.getStatus() !== 409) throw error;
+        const draft = await tx.m365SetupDraft.findFirst({ where: { firmId, id: row.draftId }, select: { state: true } });
+        blocker = (error.getResponse() as { code: string }).code === 'archive.copy-target-working-library' ? 'This library is used for daily work now.'
+          // One setup record serves the installation. Once the daily library is active, a second one cannot be checked again.
+          : draft?.state === 'ACTIVE' ? 'The library for the daily work is active, and AuditSphere cannot check a second one beside it yet.'
+            : 'The last check of this library is older than a day or no longer fits. Verify and activate it again.';
+      }
+      resources.set(key, { id, displayUrl, tenantId, siteId, driveId, rootFolderId, activatedAt: row.activatedAt.toISOString(), blocker });
+    }
+    const groups = await tx.m365ManagedGroup.findMany({ where: { firmId, retirement: { is: null } }, orderBy: [{ displayName: 'asc' }, { id: 'asc' }], take: 500,
+      select: { groupObjectId: true, tenantId: true, displayName: true } });
+    const clients = await tx.client.findMany({ where: { firmId }, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: 2001, select: { id: true, name: true } });
+    if (clients.length > 2000) throw new UiError(409, 'gate.blocked', 'More than 2,000 clients cannot be listed here.');
+    const targets = await tx.recordsArchiveCopyTarget.findMany({ where: { firmId, clientId: { not: null } }, distinct: ['clientId'], orderBy: [{ clientId: 'asc' }, { targetRevision: 'desc' }] });
+    const people = new Map((await tx.user.findMany({ where: { id: { in: targets.map(row => row.createdByUserId) } }, select: { id: true, displayName: true } })).map(row => [row.id, row.displayName]));
+    return {
+      resources: [...resources.values()], groups, clients,
+      targets: targets.map(row => {
+        const resource = resources.get(place({ tenantId: row.tenantId, siteId: row.siteId, driveId: row.driveId, root: row.libraryRootItemId }));
+        return { clientId: row.clientId!, revision: row.targetRevision, displayUrl: resource?.displayUrl ?? null, staffGroupId: row.staffGroupId,
+          chosenBy: people.get(row.createdByUserId) ?? 'Administrator', chosenAt: row.createdAt.toISOString(),
+          blocker: !resource || row.archiveResourceId !== resource.id ? 'The library was activated again or is unknown. Choose the destination again.' : resource.blocker };
+      }),
+    };
+  });
+}
+
 /**
  * Register a versioned immutable SharePoint destination target for secondary archive copies
  * (`POST /api/ui/records/archive-copy-targets`).

@@ -1014,6 +1014,7 @@ POST /api/ui/quotations/approvals/:id/revoke WorkspaceUiController.revokeQuotati
 POST /api/ui/records/archive-copies RecordsArchiveCopiesUiController.createCopy staff-session
 GET /api/ui/records/archive-copies/:operationId/evidence RecordsArchiveCopiesUiController.evidence staff-session
 GET /api/ui/records/archive-copies/:operationId/verification-plan RecordsArchiveCopiesUiController.verificationPlan staff-session
+GET /api/ui/records/archive-copy-targets RecordsArchiveCopiesUiController.destinations staff-session
 POST /api/ui/records/archive-copy-targets RecordsArchiveCopiesUiController.createTarget staff-session
 POST /api/ui/records/archives RecordsArchiveUiController.create staff-session
 GET /api/ui/records/archives/:id RecordsArchiveUiController.detail staff-session

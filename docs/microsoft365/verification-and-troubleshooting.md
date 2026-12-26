@@ -161,6 +161,12 @@ If a verification plan becomes unavailable, keep the original operation as histo
 
 [Local checks on 2026-12-21](../evidence/C17/archive-target-recheck-2026-12-21.md) covered target replacement, changed staff and mismatched permissions. Local identity bindings cannot confirm actual group membership, SharePoint permissions, file delivery or retention.
 
+### Pages for file storage and the second archive
+
+2026-12-26, verified locally only. Administration has **File storage** and **Second SharePoint archive**. The second page lists activated libraries and says why one cannot be
+chosen. A check counts for one day. One setup record serves the installation: once the library for the daily work is active, a second library cannot be checked,
+so no new destination or file list is possible. No permission changed. Neither page was used with a live tenant.
+
 ### Client binding for secondary archive destinations
 
 After applying `202612210007_client_archive_target`, include the client's UUID as `clientId` in `POST /api/ui/records/archive-copy-targets`. A missing client returns 400. The administrator must have current firm-wide authority and the client must belong to that firm. Each client has its own revision sequence. Use the returned target ID for that client only.

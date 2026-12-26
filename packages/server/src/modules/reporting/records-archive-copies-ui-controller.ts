@@ -4,6 +4,7 @@ import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { StaffSessionGuard, staffStillSignedIn } from '../../platform/staff-session-controller.js';
 import { UiError, UiErrorFilter } from '../../platform/ui-errors.js';
 import {
+  archiveCopyDestinations,
   createArchiveCopyOperation,
   createArchiveCopyTarget,
   getArchiveCopyEvidence,
@@ -25,13 +26,20 @@ async function runWithSessionCheck<T>(request: StaffRequest, actor: StaffSession
 
 /**
  * Secondary SharePoint archive copy targets, copy requests, evidence, and verification plans
- * (4 UI routes under `/api/ui/records`).
+ * (5 UI routes under `/api/ui/records`).
  */
 @ApiExcludeController()
 @UseFilters(UiErrorFilter)
 @UseGuards(StaffSessionGuard)
 @Controller('api/ui/records')
 export class RecordsArchiveCopiesUiController {
+  @Get('archive-copy-targets')
+  @Header('Cache-Control', 'no-store')
+  destinations(@Req() request: StaffRequest) {
+    const actor = actorOf(request);
+    return runWithSessionCheck(request, actor, archiveCopyDestinations(actor));
+  }
+
   @Post('archive-copy-targets')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')

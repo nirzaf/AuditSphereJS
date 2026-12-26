@@ -4,6 +4,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { recordSecurityEvent } from '../../platform/audit.js';
 import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
+import { storageProvider } from '../../platform/storage.js';
 import { UiError } from '../../platform/ui-errors.js';
 import { currentAdministrator, type TenantActor } from './tenant-administration.js';
 
@@ -67,7 +68,7 @@ async function computeBackfillPlan(client: Prisma.TransactionClient | typeof db,
   return {
     action: 'BACKFILL',
     firmId,
-    storageProvider: process.env.STORAGE_PROVIDER ?? 'local',
+    storageProvider: storageProvider(),
     candidateCount: candidates.length,
     totalBytes,
     sampleIds: candidates.slice(0, 25).map((c) => c.id),
@@ -98,7 +99,7 @@ async function computeCleanupPlan(client: Prisma.TransactionClient | typeof db, 
   return {
     action: 'CLEANUP',
     firmId,
-    storageProvider: process.env.STORAGE_PROVIDER ?? 'local',
+    storageProvider: storageProvider(),
     candidateCount: staleSessions.length,
     totalBytes,
     sampleIds: staleSessions.slice(0, 25).map((s) => s.id),
@@ -143,7 +144,7 @@ export async function getPbcStorageCleanupPlan(actor: StaffSessionActor) {
 export async function getPbcStorageCommandState(actor: StaffSessionActor) {
   await requireAdmin(actor);
   const now = new Date();
-  const [backfill, cleanup, receipts] = await Promise.all([
+  const [backfill, cleanup, receipts, versions] = await Promise.all([
     computeBackfillPlan(db, actor.firmId, now),
     computeCleanupPlan(db, actor.firmId, now),
     db.pbcStorageCommandReceipt.findMany({
@@ -151,10 +152,13 @@ export async function getPbcStorageCommandState(actor: StaffSessionActor) {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 25,
     }),
+    db.documentVersion.groupBy({ by: ['provider'], where: { document: { engagement: { firmId: actor.firmId } } }, _count: { _all: true }, _sum: { sizeBytes: true }, orderBy: { provider: 'asc' } }),
   ]);
+  const people = new Map((await db.user.findMany({ where: { id: { in: receipts.map(row => row.actorId) } }, select: { id: true, displayName: true } })).map(row => [row.id, row.displayName]));
   return {
     firmId: actor.firmId,
-    storageProvider: process.env.STORAGE_PROVIDER ?? 'local',
+    places: versions.map(row => ({ provider: row.provider, files: row._count._all, bytes: Number(row._sum.sizeBytes ?? 0) })),
+    storageProvider: storageProvider(),
     backfill,
     cleanup,
     recentReceipts: receipts.map((r) => ({
@@ -167,6 +171,7 @@ export async function getPbcStorageCommandState(actor: StaffSessionActor) {
       candidateCount: r.candidateCount,
       status: r.status,
       actorId: r.actorId,
+      actorName: people.get(r.actorId) ?? 'Administrator',
       createdAt: r.createdAt.toISOString(),
     })),
   };
@@ -275,13 +280,8 @@ export async function executePbcStorageCommand(actor: StaffSessionActor, body: u
       }
       status = currentPlan.candidateCount > 0 ? 'COMPLETED' : 'NO_OP';
     } else {
-      // BACKFILL to SharePoint requires configured Graph storage credentials; otherwise fail closed honestly.
-      const graphEnabled = process.env.STORAGE_PROVIDER === 'graph' && Boolean(process.env.M365_TENANT_ID);
-      status = currentPlan.candidateCount === 0
-        ? 'NO_OP'
-        : graphEnabled
-          ? 'QUEUED'
-          : 'BLOCKED_EXTERNAL';
+      // No job moves or repairs files, so a request is never reported as queued.
+      status = currentPlan.candidateCount === 0 ? 'NO_OP' : 'BLOCKED_EXTERNAL';
     }
 
     const receiptId = randomUUID();

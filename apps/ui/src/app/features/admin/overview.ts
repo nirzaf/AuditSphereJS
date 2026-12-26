@@ -26,7 +26,9 @@ const REASONS: Record<string, string> = {
     <a matButton routerLink="/app/administration/oversight-access">Oversight access</a>
     <a matButton routerLink="/app/administration/practice-reporting">Practice reporting settings</a>
     <a matButton routerLink="/app/operations">Operations</a><a matButton routerLink="/app/administration/project-progress">Project progress</a>
-    <a matButton routerLink="/app/administration/microsoft365/tenant-connection">Microsoft 365</a></nav>
+    <a matButton routerLink="/app/administration/microsoft365/tenant-connection">Microsoft 365</a>
+    <a matButton routerLink="/app/administration/microsoft365/second-archive">Second SharePoint archive</a>
+    <a matButton routerLink="/app/administration/file-storage">File storage</a></nav>
   <audit-access-review-notice />
   <audit-state [loading]="ws.loading()" [error]="ws.error()" label="firm administration" />
   @if (ws.data(); as w) {

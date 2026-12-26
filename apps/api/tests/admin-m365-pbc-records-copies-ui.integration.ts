@@ -1119,6 +1119,8 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     const pbcState = await req(adminSession, 'GET', '/api/ui/administration/pbc-storage/commands/state');
     assert.equal(pbcState.status, 200);
     assert.equal(pbcState.json.cleanup.candidateCount, 1);
+    assert.equal(pbcState.json.storageProvider, 'local-s3');
+    assert.ok(Array.isArray(pbcState.json.places));
 
     const cleanupReqId = randomUUID();
     const cleanupPreview = await req(adminSession, 'POST', '/api/ui/administration/pbc-storage/commands/preview', {
@@ -1195,6 +1197,16 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
       assert.equal(rejected.status, 409);
       assert.equal(rejected.json.code, 'archive.copy-resource-unverified');
     }
+    // The screen offers the activated library, the allowed groups and the clients of this firm only.
+    const destinations = () => req(adminSession, 'GET', '/api/ui/records/archive-copy-targets');
+    assert.equal((await req(revSession, 'GET', '/api/ui/records/archive-copy-targets')).status, 403);
+    const offered = await destinations();
+    assert.equal(offered.status, 200);
+    assert.deepEqual(offered.json.resources.map((row: { driveId: string; rootFolderId: string; blocker: string | null }) => [row.driveId, row.rootFolderId, row.blocker]),
+      [[destination.driveId, destination.libraryRootItemId, null]]);
+    assert.ok(offered.json.clients.some((row: { id: string }) => row.id === clientId));
+    assert.ok(!offered.json.clients.some((row: { id: string }) => row.id === outsideClient.id));
+    assert.deepEqual(offered.json.targets, []);
     const targetRes = await registerFor(clientId);
     assert.equal(targetRes.status, 200);
     assert.equal(targetRes.json.value.clientId, clientId);
@@ -1206,6 +1218,8 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     const concurrent = await Promise.all([registerFor(anotherClient.id), registerFor(anotherClient.id)]);
     assert.deepEqual(concurrent.map(r => r.json.value.targetRevision).sort(), [2, 3]);
 
+    const chosen = (await destinations()).json.targets as { clientId: string; revision: number; blocker: string | null; staffGroupId: string }[];
+    assert.deepEqual(chosen.map(row => [row.clientId, row.revision, row.blocker, row.staffGroupId]).sort(), [[clientId, 1, null, groupObjId], [anotherClient.id, 3, null, groupObjId]].sort());
     const requestCopy = () => req(revSession, 'POST', '/api/ui/records/archive-copies', {
       archiveId,
       targetRevisionId: targetRes.json.value.targetRevisionId,
@@ -1462,6 +1476,8 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     const blockedRequest = await requestCopy();
     assert.equal(blockedRequest.status, 409);
     assert.equal(blockedRequest.json.code, 'archive.copy-target-working-library');
+    // A library that is no longer proven or is in daily use can be seen but not chosen.
+    assert.ok((await destinations()).json.resources.every((row: { blocker: string | null }) => row.blocker));
     assert.equal(await db.recordsArchiveCopyOperation.count({ where: { archiveId } }), operations);
     assert.equal(await db.auditEvent.count({ where: { engagementId, action: 'RECORDS_ARCHIVE_COPY_REQUESTED' } }), auditCount);
     const blockedPlan = await req(revSession, 'GET', `/api/ui/records/archive-copies/${copyOpId}/verification-plan`);
