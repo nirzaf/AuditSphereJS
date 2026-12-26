@@ -64,10 +64,12 @@ Check: send a proposal to an address you control. The email arrives with the exa
 ## 4. Purview retention and the secondary archive copy
 
 1. In Microsoft Purview, create the retention labels your records owner approves (the adopted firm policy keeps engagement files for ten years; do not turn on automatic deletion, and let a legal hold override every label) and publish them to the working site.
-2. Choose the secondary archive location and give the storage app access to it only.
-3. In Records > archive copies, configure the secondary copy target.
+2. Create a separate SharePoint library for the archive copies, on the same SharePoint address as the working site. Give the storage app (`M365_CLIENT_ID`) read access to that site. AuditSphere only checks the library and writes nothing there. `setup:m365` does not do this step; a SharePoint administrator grants it for this one site (Microsoft Graph, `POST /sites/{site ID}/permissions`, role `read`).
+3. In Administration > Second SharePoint archive, enter the site address, the site ID, the library ID and the folder ID. This is part of the setup, so the operator opens the [setup login](#changing-the-microsoft-365-setup) for it. Then choose **Check the library**. The check counts for 24 hours and can be repeated at any time without the setup login.
+4. On the same page, choose the library and a staff group for each client. The page of a closed archive then prepares the list of files with their checksums.
+5. Copy the files by hand and compare them with the list. AuditSphere does not upload them.
 
-Check: freeze an engagement archive. The local freeze completes first, and the secondary copy shows as observed only after the app reads the uploaded copy back. A failed copy stays blocked externally and never shows as observed. Run the SPK-02 label test in a test tenant and record it in `docs/evidence/SPK-02/`.
+Check: freeze an engagement archive and prepare the list. The copy stays "blocked external" in AuditSphere, because no upload and no read-back exists yet. Run the SPK-02 label test in a test tenant and record it in `docs/evidence/SPK-02/`.
 
 ## 5. Report signing certificate
 
@@ -195,7 +197,7 @@ migration. Repeating it is safe.
 
 The everyday API login reads the Microsoft 365 setup but cannot change it (decision [D33](decisions/D33-delegated-product-choices.md)).
 An administrator who tries reads that nothing was changed and that the operator has to open setup. To install, connect the
-tenant, save or verify the SharePoint library, or activate a resource:
+tenant, save or verify the SharePoint library, enter the archive library, or activate a resource:
 
 1. Run `db:grants` as above with `--setup open`. Give `auditsphere_setup` a password.
 2. Start the API with `auditsphere_setup` in `DATABASE_URL`, reachable by the administrator only.

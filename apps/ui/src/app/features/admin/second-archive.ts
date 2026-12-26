@@ -1,10 +1,11 @@
-import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
+import { Component, computed, inject, linkedSignal, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { RouterLink } from '@angular/router';
 import { Api, CommandState } from '../../core/api';
 import { arr, guid, instant, nat, nullable, obj, str } from '../../core/decode';
 import { SHARED } from '../../core/ui';
+import { ArchiveLibrary } from './archive-library';
 
 export const archiveDestinations = obj({
   resources: arr(obj({ id: guid, displayUrl: str(2048), tenantId: guid, siteId: str(500), driveId: str(500), rootFolderId: str(500), activatedAt: instant, blocker: nullable(str(500)) }), 100),
@@ -13,10 +14,10 @@ export const archiveDestinations = obj({
   targets: arr(obj({ clientId: guid, revision: nat, displayUrl: nullable(str(2048)), staffGroupId: str(200), chosenBy: str(500), chosenAt: instant, blocker: nullable(str(500)) }), 2000),
 });
 
-/** Administrators choose, per client, the second SharePoint library for copies of closed archives. */
+/** Administrators enter and check the archive library and choose, per client, the second SharePoint library for copies of closed archives. */
 @Component({
   selector: 'audit-second-archive',
-  imports: [FormsModule, MatButtonModule, RouterLink, ...SHARED],
+  imports: [ArchiveLibrary, FormsModule, MatButtonModule, RouterLink, ...SHARED],
   styles: `
     form { display: grid; grid-template-columns: minmax(0, 42rem); gap: .75rem; }
     form > button { justify-self: start; }
@@ -27,20 +28,21 @@ export const archiveDestinations = obj({
   template: `
     <a routerLink="/app/administration/microsoft365/tenant-connection">← Back to Microsoft 365</a>
     <audit-page-header title="Second SharePoint archive" eyebrow="Administration"
-      description="Choose for each client the separate library that receives a copy of the closed archive." />
+      description="Enter the separate library for copies of closed archives, let it be checked, and choose it for each client." />
     <section class="panel" aria-labelledby="archive-how">
       <h2 id="archive-how">How the copy is made</h2>
       <p>AuditSphere writes the exact list of files with their checksums. It does not upload them. Somebody with access copies the files to the library and compares them with the list.
         The list is on the page of the archive, after a second person reviewed it.</p>
     </section>
-    <button matButton="outlined" type="button" [disabled]="state.loading()" (click)="state.reload()">Refresh</button>
+    <button matButton="outlined" type="button" [disabled]="state.loading()" (click)="refresh()">Refresh</button>
+    <audit-archive-library (changed)="state.reload()" />
     <audit-state [loading]="state.loading()" [error]="state.error()" label="archive destinations" />
     <audit-command-message [message]="command.message()" [failed]="command.failed()" />
     @if (state.data(); as s) {
       <section class="panel" aria-labelledby="archive-choose">
         <h2 id="archive-choose">Choose a destination</h2>
         @if (!s.resources.length) {
-          <p>No separate archive library is activated yet. Enter it under Microsoft 365, let it be verified, and choose "Activate exact archive resource" there.</p>
+          <p>No archive library passed a check yet. Enter it above and check it.</p>
         } @else {
           @for (row of blocked(); track row.id) { <p>{{ row.displayUrl }} cannot be chosen now. {{ row.blocker }}</p> }
           @if (usable().length) {
@@ -86,6 +88,7 @@ export const archiveDestinations = obj({
 export class SecondArchive {
   readonly state = inject(Api).resource(() => '/api/ui/records/archive-copy-targets', archiveDestinations, 'Current firm-wide Administrator access is required.');
   readonly command = new CommandState(inject(Api));
+  private readonly entered = viewChild.required(ArchiveLibrary);
   readonly client = signal('');
   readonly library = signal('');
   readonly usable = computed(() => this.state.data()?.resources.filter(row => !row.blocker) ?? []);
@@ -102,6 +105,8 @@ export class SecondArchive {
     return s?.targets.map(row => ({ ...row, client: s.clients.find(item => item.id === row.clientId)?.name ?? row.clientId,
       group: s.groups.find(item => item.groupObjectId === row.staffGroupId)?.displayName ?? 'A group that is not allowed any more' })).sort((a, b) => a.client.localeCompare(b.client)) ?? [];
   });
+
+  refresh(): void { this.entered().state.reload(); this.state.reload(); }
 
   async choose(): Promise<void> {
     const target = this.resource();

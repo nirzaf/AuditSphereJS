@@ -6,5 +6,5 @@ export function isSetupLoginRefusal(error: unknown): boolean {
   type Cause = { originalCode?: unknown; originalMessage?: unknown };
   const { cause, meta } = (error ?? {}) as { cause?: Cause; meta?: { driverAdapterError?: { cause?: Cause } } };
   const refusal = meta?.driverAdapterError?.cause ?? cause;
-  return refusal?.originalCode === '42501' && /^permission denied for table "?M365(?:SetupDraft|SetupSession|AdministratorBootstrap|TenantConsentAttempt|TenantCapabilityVerification|IntegrationVerificationEvidence|ConnectionRevision|FirmWorkspaceConfiguration|FolderTemplateVersion|AdministrationEvent)\b/.test(String(refusal.originalMessage));
+  return refusal?.originalCode === '42501' && /^permission denied for table "?M365(?:SetupDraft|SetupSession|AdministratorBootstrap|TenantConsentAttempt|TenantCapabilityVerification|IntegrationVerificationEvidence|ConnectionRevision|FirmWorkspaceConfiguration|FolderTemplateVersion|AdministrationEvent|ArchiveLibrary)\b/.test(String(refusal.originalMessage));
 }

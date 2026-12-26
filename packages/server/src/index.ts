@@ -191,6 +191,7 @@ export { CommunicationRegisterUiController } from './modules/practice/communicat
 export { InstallationSetupController } from './modules/microsoft365/installation-controller.js';
 export { TenantAdministrationUiController } from './modules/microsoft365/tenant-ui-controller.js';
 export { SelectedResourcesUiController } from './modules/microsoft365/selected-resources-controller.js';
+export { ArchiveLibraryUiController } from './modules/microsoft365/archive-library-ui-controller.js';
 export { provisionWorkspaceTarget, reviewWorkspaceTarget, workspaceAdministration } from './modules/microsoft365/workspace-administration.js';
 export { TenantConsentCallbackController } from './modules/microsoft365/tenant-consent-controller.js';
 export { WorkspaceProvisioningService, folderName, steClientName, steEngagementName, PROVISION_WORKSPACE } from './modules/microsoft365/workspace-provisioning.js';

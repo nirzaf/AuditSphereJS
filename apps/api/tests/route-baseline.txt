@@ -253,6 +253,9 @@ POST /api/ui/administration/groups/:id/retire AdminDirectoryGroupsM365UiControll
 POST /api/ui/administration/groups/approve AdminDirectoryGroupsM365UiController.approveGroup staff-session
 POST /api/ui/administration/groups/change AdminDirectoryGroupsM365UiController.changeGroup staff-session
 GET /api/ui/administration/microsoft365 TenantAdministrationUiController.workspace staff-session
+GET /api/ui/administration/microsoft365/archive-library ArchiveLibraryUiController.view staff-session
+POST /api/ui/administration/microsoft365/archive-library/check ArchiveLibraryUiController.check staff-session
+POST /api/ui/administration/microsoft365/archive-library/save ArchiveLibraryUiController.save staff-session
 GET /api/ui/administration/microsoft365/client-sites SelectedResourcesUiController.clientSites staff-session
 POST /api/ui/administration/microsoft365/client-sites/:id/request AdminDirectoryGroupsM365UiController.clientSiteRequest staff-session
 GET /api/ui/administration/microsoft365/client-sites/:id/review AdminDirectoryGroupsM365UiController.clientSiteReview staff-session

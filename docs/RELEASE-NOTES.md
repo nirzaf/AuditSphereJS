@@ -6,8 +6,11 @@ Newest first. Nothing here was deployed by the project. Installing a release is 
 ## 2026-12-26
 
 - **File storage** (Administration) shows where the documents are and ends uploads that were never finished. It does not move files.
-- **Second SharePoint archive** (Administration) chooses the library and the staff group for the archive copies of each client. The page of an archive
-  prepares the list of files with their checksums. The copy itself is made by hand.
+- **Second SharePoint archive** (Administration): enter the library for archive copies, let AuditSphere check it with Microsoft, and choose it with a staff
+  group for each client. It works beside the library for the daily work and does not change it. The page of an archive prepares the list of files with
+  their checksums. The copy itself is made by hand.
+
+Migration `202612260001` adds the archive library and its checks. Run `db:grants` after it. An earlier release does not see them and changes nothing.
 
 ## 2026-12-25
 

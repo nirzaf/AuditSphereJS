@@ -52,7 +52,7 @@ The project owner asked for these choices. Each can be changed later.
 - The scan of a signed representation letter is checked by a person. The application verifies no signature on it.
 - Somebody who is placed on a team below their role in the firm can do the procedures, but not findings, confirmations and similar records.
 - AuditSphere does not move files between storages. Documents from a trial with the local test storage must be uploaded again in live use.
-- AuditSphere writes the list for a second SharePoint archive, but does not upload the files. A second library can also not be checked while the library for the daily work is active.
+- AuditSphere checks a second SharePoint library and writes the list of files for it, but does not upload them. Somebody copies them by hand. The check was only tried with a stand-in for Microsoft.
 - The period of a client whose books the firm keeps itself cannot be closed. An ordinary audit client is not affected.
 - The progress list can show the old stage for up to 30 seconds after a decision.
 - Searching the Microsoft directory from the administrator pages is not available in production; people are bound by their identity.

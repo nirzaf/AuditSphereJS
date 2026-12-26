@@ -48,6 +48,7 @@ model Firm {
   m365ExternalOperations        M365ExternalOperation[]
   m365MailAuthEvidences         M365MailAuthorizationEvidence[]
   m365SecondaryArchiveResources M365SecondaryArchiveResource[]
+  m365ArchiveLibraries M365ArchiveLibrary[]
   pbcStorageCommandReceipts     PbcStorageCommandReceipt[]
   recordsArchiveCopyTargets     RecordsArchiveCopyTarget[]
   clientDuplicateMerges         ClientDuplicateMerge[]
@@ -435,6 +436,8 @@ model Engagement {
 }
 
 model User {
+  m365ArchiveLibraries M365ArchiveLibrary[]
+  m365ArchiveLibraryChecks M365ArchiveLibraryCheck[]
   auditFindingPapers AuditFindingPaper[]
   auditSamples AuditSample[]
   auditSampleResults AuditSampleResult[]
@@ -11666,6 +11669,43 @@ model M365SecondaryArchiveResource {
 
   @@unique([firmId, id], map: "m365_sec_arch_scope_key")
   @@index([firmId, activatedAt], map: "m365_sec_arch_firm_idx")
+}
+
+/// One saved location of the second SharePoint archive. The newest revision of a firm counts.
+model M365ArchiveLibrary {
+  id            String                    @id @db.Uuid
+  firmId        String                    @db.Uuid
+  revision      BigInt
+  tenantId      String                    @db.Uuid
+  siteUrl       String                    @db.VarChar(2048)
+  siteId        String                    @db.VarChar(500)
+  driveId       String                    @db.VarChar(500)
+  rootFolderId  String                    @db.VarChar(500)
+  savedByUserId String                    @db.Uuid
+  savedAt       DateTime                  @db.Timestamptz(6)
+  firm          Firm                      @relation(fields: [firmId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  savedBy       User                      @relation(fields: [savedByUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  checks        M365ArchiveLibraryCheck[]
+
+  @@unique([firmId, revision], map: "m365_archive_library_revision")
+  @@unique([firmId, id], map: "m365_archive_library_scope")
+}
+
+/// One check of that location with Microsoft. The newest one counts.
+model M365ArchiveLibraryCheck {
+  id                   String             @id @db.Uuid
+  firmId               String             @db.Uuid
+  libraryId            String             @db.Uuid
+  connectionRevisionId String             @db.Uuid
+  consentAttemptId     String             @db.Uuid
+  state                String             @db.VarChar(8)
+  diagnosticCode       String             @db.VarChar(100)
+  observedByUserId     String             @db.Uuid
+  observedAt           DateTime           @db.Timestamptz(6)
+  library              M365ArchiveLibrary @relation(fields: [firmId, libraryId], references: [firmId, id], onDelete: Restrict, onUpdate: NoAction, map: "m365_archive_check_library_fkey")
+  observedBy           User               @relation(fields: [observedByUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([firmId, libraryId, observedAt(sort: Desc), id(sort: Desc)], map: "m365_archive_check_newest")
 }
 
 /// Append-only actor-owned PBC storage maintenance command receipt.

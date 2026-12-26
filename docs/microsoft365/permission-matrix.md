@@ -437,7 +437,7 @@ a Conditional Access policy in the tenant, which were not tested against a live 
 
 2026-12-24, verified locally. Migration `202612240014_setup_lock_for_archive_copies`. `auditsphere_setup` inherits the API login's
 rights and may also write the setup tables: setup session and draft, administrator bootstrap, consent attempts, capability and
-integration evidence, connection revisions, firm workspaces and folder templates. It cannot delete them. It is opened by an
+integration evidence, connection revisions, firm workspaces, folder templates and the location of the archive library. It cannot delete them. It is opened by an
 operator for a setup change and closed afterwards ([how](../EXTERNAL-CONFIGURATION.md#changing-the-microsoft-365-setup)).
 
 `auditsphere_api` still only reads these tables. It may execute `lock_m365_setup`, which holds one draft and connection still
@@ -489,6 +489,13 @@ the place on the engagement team. No Microsoft 365 permission changes.
 
 2026-12-25, verified locally. Migration `202612250002_finding_papers`. The API login reads and adds the links between a finding and the
 exact version of a working paper (`AuditFindingPaper`). Nobody changes or deletes one. No Microsoft 365 permission changes.
+
+### Library for archive copies
+
+2026-12-26, verified locally. Migration `202612260001_archive_library`. Only `auditsphere_setup` adds a location (`M365ArchiveLibrary`);
+the API login reads it. The API login reads and adds checks (`M365ArchiveLibraryCheck`), so an administrator can repeat one without an
+operator. Nobody changes or deletes either. A check signs in with the application `M365_CLIENT_ID`, whose only permission stays
+`Sites.Selected`. A SharePoint administrator must give it access to the archive site too. Nothing was tested against a live tenant.
 
 ### Documents of a release
 

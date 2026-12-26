@@ -47,8 +47,10 @@ test('[AC-46] Microsoft 365 selected site checks the exact resources and an unre
     const codes = new Map<string, Pending>();
     const siteUrl = 'https://contoso.sharepoint.com/sites/Audit', controlUrl = 'https://contoso.sharepoint.com/sites/Unrelated';
     const siteId = `contoso.sharepoint.com,${randomUUID()},${randomUUID()}`, driveId = `b!${randomBytes(12).toString('base64url')}`, rootFolderId = `01${randomBytes(10).toString('hex').toUpperCase()}`;
+    const archive = { siteUrl: 'https://contoso.sharepoint.com/sites/Archive', siteId: `contoso.sharepoint.com,${randomUUID()},${randomUUID()}`,
+      driveId: `b!${randomBytes(12).toString('base64url')}`, rootFolderId: `01${randomBytes(10).toString('hex').toUpperCase()}` };
     // How the stand-in Microsoft answers the selected-site check.
-    const graph = { roles: ['Sites.Selected'], control: 403, site: 200, requests: [] as string[], tokenTenant: tenantId };
+    const graph = { roles: ['Sites.Selected'], control: 403, site: 200, archive: 403, hold: null as Promise<void> | null, requests: [] as string[], tokenTenant: tenantId };
     let tokenClaims: Record<string, unknown> = {};
     let controlClaims: Record<string, unknown> = {};
     let origin = '';
@@ -86,6 +88,11 @@ test('[AC-46] Microsoft 365 selected site checks the exact resources and an unre
         if (resource === `/sites/${siteId}/drives`) return json(200, { value: [{ id: `b!other` }, { id: driveId }] });
         if (resource === `/drives/${driveId}/items/${rootFolderId}`)
           return json(200, { id: rootFolderId, folder: { childCount: 0 }, parentReference: { driveId }, webUrl: `${siteUrl}/Shared Documents/AuditSphere` });
+        if (resource === `/sites/${archive.siteId}`) { await graph.hold; return graph.archive === 200 ? json(200, { id: archive.siteId, webUrl: archive.siteUrl }) : json(graph.archive, {}); }
+        if (resource === `/sites/${archive.siteId}/drives`) return json(200, { value: [{ id: archive.driveId }, { id: 'b!second' }] });
+        const place = /^\/drives\/(.+)\/items\/(.+)$/.exec(resource);
+        if (place && [archive.driveId, 'b!second'].includes(place[1]!) && place[2] === archive.rootFolderId)
+          return json(200, { id: archive.rootFolderId, folder: {}, parentReference: { driveId: place[1] }, webUrl: `${archive.siteUrl}/Copies` });
         if (resource === '/sites/contoso.sharepoint.com:/sites/Unrelated') return json(graph.control, graph.control === 200 ? { id: 'unrelated' } : { error: { code: 'accessDenied' } });
         return json(404, {});
       }
@@ -113,7 +120,7 @@ test('[AC-46] Microsoft 365 selected site checks the exact resources and an unre
     Object.assign(process.env, env);
     const {
       db, StaffSessionController, StaffSignInController, StaffSessionGuard, InstallationSetupController, PortfolioUiController, AdministrationController, TenantAdministrationUiController,
-      SelectedResourcesUiController, TenantConsentCallbackController, readConfiguration,
+      SelectedResourcesUiController, TenantConsentCallbackController, ArchiveLibraryUiController, RecordsArchiveCopiesUiController, Microsoft365ServicesModule, readConfiguration,
     } = await import('@auditsphere/server');
     disconnect = () => db.$disconnect();
 
@@ -124,7 +131,7 @@ test('[AC-46] Microsoft 365 selected site checks the exact resources and an unre
 
     app = await NestFactory.create((() => {
       class ResourcesModule {}
-      Module({ controllers: [StaffSessionController, StaffSignInController, InstallationSetupController, PortfolioUiController, AdministrationController, TenantAdministrationUiController, SelectedResourcesUiController, TenantConsentCallbackController], providers: [StaffSessionGuard] })(ResourcesModule);
+      Module({ imports: [Microsoft365ServicesModule], controllers: [ArchiveLibraryUiController, RecordsArchiveCopiesUiController, StaffSessionController, StaffSignInController, InstallationSetupController, PortfolioUiController, AdministrationController, TenantAdministrationUiController, SelectedResourcesUiController, TenantConsentCallbackController], providers: [StaffSessionGuard] })(ResourcesModule);
       return ResourcesModule;
     })(), new FastifyAdapter(), { logger: false });
     app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/{*splat}', 'api/ui/{*splat}', 'api/ui', 'api/setup/{*splat}', 'auth/{*splat}'] });
@@ -426,7 +433,106 @@ test('[AC-46] Microsoft 365 selected site checks the exact resources and an unre
     await refusal(await post('/resources/save', { ...resource, expectedRevision: view.workspace.draft.revision }), 400, 'protected-state.denied');
     await refusal(await post('/resources/activate', { ...activation, expectedRevision: view.workspace.draft.revision }), 400, 'gate.blocked');
 
-    // 8. Templates and working-site configurations are retained; a configuration only stops being the default.
+    // 8. [D33] The second archive has its own record and its own check beside the active daily library, which stays as it is.
+    const daily = async () => JSON.stringify([await db.m365SetupDraft.findMany(), await db.m365ConnectionRevision.findMany(), await db.m365FirmWorkspaceConfiguration.findMany(),
+      await db.m365TenantCapabilityVerification.findMany({ orderBy: { id: 'asc' } }), await db.m365IntegrationVerificationEvidence.findMany({ orderBy: { id: 'asc' } })],
+    (_key, value) => typeof value === 'bigint' ? value.toString() : value);
+    const dailyBefore = await daily();
+    const own = async () => { const answer = await get('/archive-library'); assert.equal(answer.status, 200, await answer.clone().text()); return await answer.json() as Json; };
+    const choices = async () => (await (await fetch(`${api}/api/ui/records/archive-copy-targets`, { headers: { cookie: admin.cookie } })).json()) as Json;
+    const choose = async (place: typeof archive) => {
+      const client = await db.client.findFirst({ where: { firmId } }) ?? await db.client.create({ data: { firmId, name: 'Archive client' } });
+      const answer = await fetch(`${api}/api/ui/records/archive-copy-targets`, { method: 'POST', headers: { cookie: admin.cookie, 'content-type': 'application/json', 'x-xsrf-token': admin.xsrf },
+        body: JSON.stringify({ clientId: client.id, tenantId, siteId: place.siteId, driveId: place.driveId, libraryRootItemId: place.rootFolderId, staffGroupId: randomUUID(), reviewed: true }) });
+      return [answer.status, (await answer.json() as Json).code ?? null];
+    };
+    await refusal(await get('/archive-library', other), 403, 'scope.denied');
+    assert.deepEqual(await own(), { connected: true, checkConfigured: true, library: null, check: null });
+    const entry = { expectedRevision: '0', ...archive, reviewed: true };
+    await refusal(await post('/archive-library/save', entry, other), 403, 'scope.denied');
+    await refusal(await post('/archive-library/save', { ...entry, reviewed: false }), 400, 'review.required');
+    await refusal(await post('/archive-library/save', { ...entry, tenantId }), 400, 'request.invalid');
+    await refusal(await post('/archive-library/save', { ...entry, siteUrl: 'http://contoso.sharepoint.com/sites/Archive' }), 400, 'm365.setup.invalid');
+    await refusal(await post('/archive-library/save', { ...entry, expectedRevision: '1' }), 409, 'revision.stale');
+    const inDailyUse = 'This library is used for daily work now. Enter another one.';
+    await refusal(await post('/archive-library/save', { ...entry, driveId }), 400, 'gate.blocked', inDailyUse);
+    // The settings of the server also name libraries for daily files.
+    const storage = process.env.ONEDRIVE_DRIVE_ID;
+    process.env.ONEDRIVE_DRIVE_ID = archive.driveId;
+    await refusal(await post('/archive-library/save', entry), 400, 'gate.blocked', inDailyUse);
+    if (storage === undefined) delete process.env.ONEDRIVE_DRIVE_ID; else process.env.ONEDRIVE_DRIVE_ID = storage;
+    // The location belongs to the Microsoft 365 setup, so the everyday login cannot write it.
+    delete process.env.REQUEST_LOGIN;
+    await refusal(await post('/archive-library/save', entry), 400, 'setup.operator-required');
+    process.env.REQUEST_LOGIN = 'auditsphere_setup';
+    const libraryId = await value(await post('/archive-library/save', entry));
+    // The same location again changes nothing.
+    assert.equal(await value(await post('/archive-library/save', { ...entry, expectedRevision: '1' })), libraryId);
+    assert.deepEqual([(await own()).library.revision, (await own()).check, (await choices()).resources, await choose(archive)], ['1', null, [], [409, 'archive.copy-resource-unverified']]);
+
+    // The check runs with the everyday login. Every refusal is stored with its reason, and nothing can be chosen.
+    const check = (id = libraryId) => post('/archive-library/check', { libraryId: id, reviewed: true });
+    await refusal(await post('/archive-library/check', { libraryId, reviewed: true }, other), 403, 'scope.denied');
+    await refusal(await check(randomUUID()), 409, 'revision.stale');
+    const refusedCheck = async (message: string) => {
+      await refusal(await check(), 400, 'gate.blocked', message);
+      const { check: stored } = await own();
+      assert.deepEqual([stored.state, stored.message], ['NOT_PASSED', message]);
+      assert.deepEqual(await choose(archive), [409, 'archive.copy-resource-unverified']);
+    };
+    await refusedCheck('Microsoft refused to show this location. Give the application of AuditSphere access to the site, and compare the IDs.');
+    graph.archive = 200; graph.control = 200;
+    await refusedCheck('The application can open a site that it must not see. Its access to SharePoint is too wide.');
+    graph.control = 403; graph.archive = 429;
+    await refusedCheck('Microsoft limited the check for a moment. Try again later.');
+    assert.equal(await db.m365SecondaryArchiveResource.count({ where: { firmId } }), 0);
+    graph.archive = 200; graph.requests.length = 0;
+    assert.equal(await value(await check()), true);
+    assert.deepEqual(graph.requests, [`/sites/${archive.siteId}`, `/sites/${archive.siteId}/drives`, `/drives/${archive.driveId}/items/${archive.rootFolderId}`, '/sites/contoso.sharepoint.com:/sites/Unrelated']);
+    assert.deepEqual([(await own()).check.state, (await own()).check.message], ['PASSED', null]);
+    const activated = await db.m365SecondaryArchiveResource.findFirstOrThrow({ where: { firmId } });
+    assert.deepEqual([activated.draftId, activated.draftRevision, activated.driveId, activated.connectionRevisionId, activated.accessProfile], [libraryId, 1n, archive.driveId, connectionId, 'APP_MEDIATED']);
+    assert.deepEqual(await choose(archive), [200, null]);
+    const offered = async () => { const { resources: rows, targets } = await choices(); return [...rows, ...targets].map((row: { blocker: string | null }) => row.blocker); };
+    assert.deepEqual(await offered(), [null, null]);
+    // A later refusal ends the pass. A new pass is enough; nothing has to be activated or chosen again.
+    graph.archive = 429;
+    await refusedCheck('Microsoft limited the check for a moment. Try again later.');
+    const again = 'Its newest check did not pass, is older than a day, or the connection to Microsoft changed. Check the library again.';
+    assert.deepEqual(await offered(), [again, again]);
+    graph.archive = 200;
+    assert.equal(await value(await check()), true);
+    assert.deepEqual([await offered(), await db.m365SecondaryArchiveResource.count({ where: { firmId } })], [[null, null], 1]);
+    // Of two checks at the same time only the later one counts.
+    let release = () => {};
+    graph.hold = new Promise(done => { release = done; }); graph.requests.length = 0;
+    const waiting = async (count: number) => { for (let i = 0; i < 100 && graph.requests.length < count; i++) await new Promise(done => setTimeout(done, 20)); assert.equal(graph.requests.length, count); };
+    const first = check(); await waiting(1);
+    assert.equal((await own()).check.state, 'RUNNING');
+    const second = check(); await waiting(2);
+    release(); graph.hold = null;
+    await refusal(await first, 409, 'revision.stale');
+    assert.equal(await value(await second), true);
+    // Another location is a new record that needs its own check. The earlier one cannot be used any more.
+    const moved = await value(await post('/archive-library/save', { ...entry, expectedRevision: '1', driveId: 'b!second' }));
+    assert.deepEqual(await offered(), ['It is not the archive library that is entered now.', 'It is not the archive library that is entered now.']);
+    await refusal(await check(), 409, 'revision.stale');
+    // A library that was entered for daily work in the meantime is refused by the check too.
+    await db.m365SetupDraft.update({ where: { id: draft.id }, data: { driveId: 'b!second' } });
+    await refusal(await check(moved), 400, 'gate.blocked', inDailyUse);
+    await db.m365SetupDraft.update({ where: { id: draft.id }, data: { driveId } });
+    assert.equal(await value(await check(moved)), true);
+    assert.deepEqual([(await own()).library.revision, await choose({ ...archive, driveId: 'b!second' }), await choose(archive)], ['2', [200, null], [409, 'archive.copy-resource-unverified']]);
+    assert.equal(await daily(), dailyBefore, 'neither the record nor the checks of the archive change the daily library');
+    // Records and checks are only added, and the administration events say who did what.
+    await assert.rejects(db.m365ArchiveLibrary.update({ where: { id: libraryId }, data: { driveId: 'other' } }), /retained unchanged/);
+    await assert.rejects(db.m365ArchiveLibraryCheck.deleteMany({}), /retained unchanged/);
+    await assert.rejects(db.m365ArchiveLibraryCheck.create({ data: { id: randomUUID(), firmId, libraryId, connectionRevisionId: connectionId, consentAttemptId: current.consentAttemptId!,
+      state: 'VERIFIED', diagnosticCode: 'selected-resource-throttled', observedByUserId: preparer.id, observedAt: new Date() } }), /m365_archive_check_content/);
+    const counted = await db.m365AdministrationEvent.groupBy({ by: ['operation'], where: { firmId, operation: { in: ['ARCHIVE_LIBRARY_SAVED', 'ARCHIVE_LIBRARY_CHECKED', 'SECONDARY_ARCHIVE_RESOURCE_ACTIVATED'] } }, _count: true, orderBy: { operation: 'asc' } });
+    assert.deepEqual(counted.map(row => [row.operation, row._count]), [['ARCHIVE_LIBRARY_CHECKED', 9], ['ARCHIVE_LIBRARY_SAVED', 2], ['SECONDARY_ARCHIVE_RESOURCE_ACTIVATED', 2]]);
+
+    // 9. Templates and working-site configurations are retained; a configuration only stops being the default.
     await assert.rejects(db.m365FolderTemplateVersion.update({ where: { id: saved.id }, data: { manifestJson: '{"nodes":[]}' } }), /immutable and approved once/);
     await assert.rejects(db.m365FolderTemplateVersion.delete({ where: { id: saved.id } }), /templates are retained/);
     await assert.rejects(db.m365FirmWorkspaceConfiguration.update({ where: { id: workspaceId }, data: { siteId: 'other' } }), /only stop being the default/);

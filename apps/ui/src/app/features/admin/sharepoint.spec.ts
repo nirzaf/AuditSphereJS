@@ -7,6 +7,7 @@ import { currentVerification, editableResource, selectedResources } from './shar
 import { decode } from '../../core/decode';
 import { TabDrafts } from '../../core/tab-drafts';
 import { MatDialog } from '@angular/material/dialog';
+import { provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 
 const id = '11111111-1111-4111-8111-111111111111';
@@ -20,7 +21,7 @@ const prefix = '/api/ui/administration/microsoft365/';
 
 describe('Selected SharePoint resource and template review',() => {
   beforeEach(() => {
-    TestBed.configureTestingModule({imports:[SharePointAdministration],providers:[provideHttpClient(),provideHttpClientTesting()]});
+    TestBed.configureTestingModule({imports:[SharePointAdministration],providers:[provideHttpClient(),provideHttpClientTesting(),provideRouter([])]});
     TestBed.inject(SessionService).current.set({userId:id,firmId:id,generation:'0',staff:true});
   });
   afterEach(() => { TestBed.inject(HttpTestingController).verify({ignoreCancelled:true}); TestBed.resetTestingModule(); });
@@ -87,26 +88,8 @@ describe('Selected SharePoint resource and template review',() => {
     expect(() => decode(selectedResources,{...snapshot,workspace:{...snapshot.workspace,templates:Array(101).fill(snapshot.workspace.templates[0])}})).toThrow();
     expect(() => decode(selectedResources,{...snapshot,workspace:{...snapshot.workspace,draft:{...snapshot.workspace.draft,tenantId:'email@example.test'}}})).toThrow();
   });
-  it('activates only the exact reviewed and current archive resource binding',async () => {
-    const response = { ...snapshot, workspace: { ...snapshot.workspace, draft: { ...snapshot.workspace.draft, state:'VERIFIED' },
-      verification: { state:'VERIFIED', diagnosticCode:'exact-resource-and-control-denial', observedAt:new Date(Date.now()-1000).toISOString(), verificationId:id } } };
-    const {fixture,c,http}=open(response);
-    expect(c.canActivateArchive()).toBe(false);
-    c.archiveActivateReviewed.setValue(true);
-    expect(c.canActivateArchive()).toBe(true);
-    const pending=c.activateArchiveResource(); await Promise.resolve(); await Promise.resolve();
-    const request=http.expectOne(prefix+'resources/activate-archive');
-    expect(request.request.body).toEqual({ draftId:id, expectedRevision:'4', connectionRevisionId:id, capabilityVerificationId:id,
-      tenantId:id, siteId:'site-1', driveId:'drive-1', rootFolderId:'root-1', displayUrl:'https://synthetic.sharepoint.com/sites/working',
-      accessProfile:'APP_MEDIATED', reviewed:true });
-    request.flush({value:id}); await pending;
-    http.expectOne(prefix+'resources').flush(response); TestBed.tick();
-    expect(c.archiveActivateReviewed.value).toBe(false); fixture.destroy();
-  });
-  it('refuses archive activation after selected-site proof becomes stale',async () => {
-    const response = { ...snapshot, workspace: { ...snapshot.workspace, draft: { ...snapshot.workspace.draft, state:'VERIFIED' },
-      verification: { state:'VERIFIED', diagnosticCode:'exact-resource-and-control-denial', observedAt:'2020-01-01T00:00:00Z', verificationId:id } } };
-    const {fixture,c,http}=open(response); c.archiveActivateReviewed.setValue(true);
-    expect(c.canActivateArchive()).toBe(false); await c.activateArchiveResource(); http.expectNone(prefix+'resources/activate-archive'); fixture.destroy();
+  it('sends administrators to the own page of the archive library',() => {
+    const {fixture}=open(), link=(fixture.nativeElement as HTMLElement).querySelector('a[href$="/microsoft365/second-archive"]');
+    expect(link?.textContent).toBe('Second SharePoint archive'); fixture.destroy();
   });
 });

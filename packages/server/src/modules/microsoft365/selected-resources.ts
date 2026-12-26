@@ -6,6 +6,7 @@ import {
   CLIENT_WORKSPACE, ENGAGEMENT_WORKSPACE, defaultManifest, steManifest, validateFolderTemplate,
 } from './folder-templates.js';
 import { SelectedSiteBlocked, SelectedSiteThrottled, probeBoundary, type ProbeDependencies } from './selected-site-probe.js';
+import { archiveLibraryUsable } from './archive-library.js';
 import { SELECTED_SITE_PROOF, TenantRefusal, addEvent, currentAdministrator, currentConsentAttemptId, denied,
   fingerprint, lockActor, matchesSelectedSiteProof, tenantOptions, type TenantActor } from './tenant-administration.js';
 
@@ -394,7 +395,8 @@ export async function activateSelectedResource(actor: TenantActor, draftId: stri
 }
 
 /** Caller holds a shared firm lock. Resolve once at registration, then recheck
- * the pinned activation without substituting a newer observation or resource. */
+ * the pinned activation without substituting another resource. A library from the archive's own setup record needs its
+ * newest check to pass (D-P119); one activated from the daily setup draft needs exactly the check it was activated with. */
 export async function verifiedArchiveResource(tx: Prisma.TransactionClient, firmId: string,
   target: { tenantId: string; siteId: string; driveId: string; libraryRootItemId: string }, id?: string) {
   const resource = await tx.m365SecondaryArchiveResource.findFirst({
@@ -403,6 +405,8 @@ export async function verifiedArchiveResource(tx: Prisma.TransactionClient, firm
     orderBy: [{ activatedAt: 'desc' }, { id: 'desc' }],
   });
   if (!resource) return null;
+  if (await tx.m365ArchiveLibrary.findFirst({ where: { firmId, id: resource.draftId }, select: { id: true } }))
+    return await archiveLibraryUsable(tx, firmId, resource.draftId) ? resource.id : null;
   // Everyday work with the API's login, which may not lock setup rows itself.
   const [lock] = await tx.$queryRaw<{ held: boolean }[]>`
     SELECT public.lock_m365_setup(${firmId}::uuid, ${resource.draftId}::uuid, ${resource.connectionRevisionId}::uuid) AS held`;

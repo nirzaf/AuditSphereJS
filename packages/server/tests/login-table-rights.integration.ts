@@ -45,7 +45,7 @@ const WITHHELD = new Map<string, string>([
     'M365IntegrationVerificationEvidence INSERT', 'M365SetupDraft INSERT', 'M365SetupDraft UPDATE', 'M365SetupSession SELECT', 'M365SetupSession INSERT',
     'M365SetupSession UPDATE', 'M365TenantCapabilityVerification INSERT', 'M365TenantConsentAttempt INSERT', 'M365TenantConsentAttempt UPDATE',
     'M365AdministrationEvent setupDraftId INSERT', 'M365AdministrationEvent setupRequestHash INSERT', 'M365AdministrationEvent setupRequestId INSERT',
-    'M365AdministrationEvent setupRevisionAfter INSERT']),
+    'M365AdministrationEvent setupRevisionAfter INSERT', 'M365ArchiveLibrary INSERT']),
   ...withheld('auditsphere_api', 'The worker publishes and completes operations. No route calls the evidence-based reconciliation that also writes these columns', [
     'OutboxEvent publishedAt UPDATE', 'OutboxEvent completedAt UPDATE', 'OutboxEvent dispatchClaimToken UPDATE', 'OutboxEvent dispatchClaimExpiresAt UPDATE',
     'background_operations completedAt UPDATE', 'background_operations progressRows UPDATE', 'background_operations result UPDATE']),

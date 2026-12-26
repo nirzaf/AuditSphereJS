@@ -13,7 +13,7 @@ import { grantLoginRights, grantSetupRights, loginRoles, setupRole } from '../sc
  */
 type Login = (typeof loginRoles)[number] | typeof setupRole;
 /** The routes that write the Microsoft 365 setup. In the suites about it they use the setup login; every other request keeps the API's. */
-const SETUP_ROUTES = /^\/(?:api\/setup\/|auth\/m365-consent\/|api\/ui\/administration\/microsoft365(?:$|\?|\/(?:prepare|connect|verify|setup|resources|templates)\b))/;
+const SETUP_ROUTES = /^\/(?:api\/setup\/|auth\/m365-consent\/|api\/ui\/administration\/microsoft365(?:$|\?|\/(?:prepare|connect|verify|setup|resources|templates|archive-library\/save)\b))/;
 const loginOf = (request: unknown): Login =>
   process.env.REQUEST_LOGIN === setupRole && SETUP_ROUTES.test((request as http.IncomingMessage).url ?? '') ? setupRole : 'auditsphere_api';
 const active = new AsyncLocalStorage<Login>();

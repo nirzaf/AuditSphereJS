@@ -1620,12 +1620,49 @@ test('[AC-34] Slice 9 administration directory, managed groups, M365 operations,
     const atLimit = await currentRequest();
     assert.equal(atLimit.status, 200);
     assert.equal((await readPlan(atLimit.json.value.operationId)).status, 200);
-    await db.roleGrant.create({ data: { ...partnerGrant, userId: staff[199]!.id, grantedAt: past } });
+    const overLimit = await db.roleGrant.create({ data: { ...partnerGrant, userId: staff[199]!.id, grantedAt: past } });
     assert.equal((await currentRequest()).json.code, 'archive.copy-staff-unverified');
     assert.equal((await readPlan(atLimit.json.value.operationId)).json.code, 'archive.copy-staff-unverified');
 
     await refusedProof(await recordProof(3_600_000));
     assert.equal(await db.m365SecondaryArchiveResource.count({ where: { firmId } }), 3);
+
+    // The archive's own setup record gives a file list beside an active daily library (D-P119).
+    await db.roleGrant.update({ where: { id: overLimit.id }, data: { revokedAt: new Date(), revokedBy: adminId } });
+    await db.m365ConnectionRevision.update({ where: { id: connRevId }, data: { state: 'ACTIVE', approvedByUserId: adminId, activatedAt: new Date() } });
+    await db.m365SetupDraft.update({ where: { id: draftId }, data: { state: 'ACTIVE', driveId: 'b!drive-daily', revision: { increment: 1 }, updatedAt: new Date() } });
+    const laterConsent = randomUUID(), laterTime = new Date(past.getTime() + 1000), later = new Date(laterTime.getTime() + 60_000);
+    await db.m365TenantConsentAttempt.create({ data: { id: laterConsent, firmId, setupDraftId: draftId, initiatedByUserId: adminId, initiatingSessionGeneration: '0',
+      initiatorObjectId: consentActor, expectedTenantId: tenantId, applicationClientId: randomUUID(), stateHash: sha256('later consent'), state: 'CONSENT_VERIFIED', createdAt: past, expiresAt: later,
+      identityStateHash: sha256('later identity'), nonceHash: sha256('later nonce'), identityExpiresAt: later, consentingTenantId: tenantId, consentingObjectId: consentActor, consentVerifiedAt: laterTime } });
+    const own = { siteId: 'contoso.sharepoint.com,site-2,web-2', driveId: 'b!drive-own-archive', rootFolderId: '01OWNARCHIVEROOT' }, siteUrl = 'https://contoso.sharepoint.com/sites/own-archive';
+    const library = await db.m365ArchiveLibrary.create({ data: { id: randomUUID(), firmId, revision: 1n, tenantId, siteUrl, ...own, savedByUserId: adminId, savedAt: past } });
+    const recordCheck = (state: 'STARTED' | 'VERIFIED' | 'REFUSED', observedAt = new Date()) => db.m365ArchiveLibraryCheck.create({ data: { id: randomUUID(), firmId, libraryId: library.id,
+      connectionRevisionId: connRevId, consentAttemptId: laterConsent, state, diagnosticCode: state === 'VERIFIED' ? 'exact-resource-and-control-denial' : 'other', observedByUserId: adminId, observedAt } });
+    const oldCheck = await recordCheck('VERIFIED', new Date(Date.now() - 25 * 3_600_000));
+    await db.m365SecondaryArchiveResource.create({ data: { id: randomUUID(), firmId, draftId: library.id, draftRevision: 1n, connectionRevisionId: connRevId, capabilityVerificationId: oldCheck.id,
+      tenantId, ...own, displayUrl: siteUrl, accessProfile: 'APP_MEDIATED', activatedByUserId: adminId } });
+    const chooseOwn = () => req(adminSession, 'POST', '/api/ui/records/archive-copy-targets', { ...destination, clientId, siteId: own.siteId, driveId: own.driveId, libraryRootItemId: own.rootFolderId });
+    assert.equal((await chooseOwn()).json.code, 'archive.copy-resource-unverified', 'a check from yesterday does not count');
+    await recordCheck('VERIFIED');
+    assert.equal((await chooseOwn()).json.code, 'archive.copy-resource-unverified', 'the consent of the connection has no evidence yet');
+    await db.m365IntegrationVerificationEvidence.create({ data: { ...evidenceBase, id: randomUUID(), resourceKind: 'TENANT', resourceId: tenantId, operation: 'CONSENT', identityReference: consentActor, observedAt: laterTime } });
+    assert.equal((await chooseOwn()).status, 200);
+    const ownCopy = await currentRequest();
+    assert.equal(ownCopy.status, 200);
+    assert.equal(ownCopy.json.value.operationStatus, 'BLOCKED_EXTERNAL', 'the list is ready, and somebody still copies the files');
+    const ownPlan = () => readPlan(ownCopy.json.value.operationId);
+    assert.equal((await ownPlan()).json.destinationDriveId, own.driveId);
+    for (const state of ['STARTED', 'REFUSED'] as const) {
+      await recordCheck(state);
+      assert.equal((await ownPlan()).json.code, 'archive.copy-resource-unverified');
+      assert.equal((await currentRequest()).json.code, 'archive.copy-resource-unverified');
+      // A new pass of the same location is enough.
+      await recordCheck('VERIFIED');
+      assert.equal((await ownPlan()).status, 200);
+    }
+    await recordCheck('VERIFIED', new Date(Date.now() + 3_600_000));
+    assert.equal((await ownPlan()).json.code, 'archive.copy-resource-unverified', 'a check from the future does not count');
 
     assert.equal(await db.m365ExternalOperation.count({ where: { firmId, clientId, kind: 'RECONCILE_CLIENT_SITE_STAFF' } }), 0);
     // Count people once across engagements. Never present a truncated authorization roster.

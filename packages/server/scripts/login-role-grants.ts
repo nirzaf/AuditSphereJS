@@ -394,7 +394,9 @@ export async function grantLoginRights(client: Pick<Client, 'query'>) {
   await client.query('GRANT UPDATE ("recipientEmail", "deliveryState", "attemptCount", "lastAttemptAt") ON "UserAccessInvitation" TO auditsphere_api');
   // The administration overview reads setup progress. Setup writes are not granted here.
   // These rows hold identifiers and credential reference names, never secret values.
-  await client.query('GRANT SELECT ON "M365SetupDraft", "M365TenantConsentAttempt", "M365TenantCapabilityVerification", "M365IntegrationVerificationEvidence", "M365ConnectionRevision", "M365FirmWorkspaceConfiguration", "M365FolderTemplateVersion", "M365RepositoryBinding" TO auditsphere_api');
+  await client.query('GRANT SELECT ON "M365SetupDraft", "M365TenantConsentAttempt", "M365TenantCapabilityVerification", "M365IntegrationVerificationEvidence", "M365ConnectionRevision", "M365FirmWorkspaceConfiguration", "M365FolderTemplateVersion", "M365RepositoryBinding", "M365ArchiveLibrary" TO auditsphere_api');
+  // The location is part of the Microsoft 365 setup. Its check only reads at Microsoft, so an administrator may repeat it every day.
+  await client.query('GRANT SELECT, INSERT ON "M365ArchiveLibraryCheck" TO auditsphere_api');
   // Technical library (D-P52) and engagement communication register (D-P53). Database guards keep published
   // versions and recorded notes immutable; only a draft or published version may change status.
   await client.query('GRANT SELECT, INSERT ON "TechnicalLibraryDocument", "TechnicalLibraryVersion", "EngagementCommunicationNote" TO auditsphere_api');
@@ -542,7 +544,7 @@ export async function grantSetupRights(client: Pick<Client, 'query'>) {
   await client.query(`GRANT SELECT, INSERT ON "M365AdministratorBootstrap", "M365SetupSession" TO ${setupRole}`);
   await client.query(`GRANT UPDATE ON "M365SetupSession" TO ${setupRole}`);
   await client.query(`GRANT INSERT, UPDATE ON "M365SetupDraft", "M365TenantConsentAttempt", "M365ConnectionRevision", "M365FirmWorkspaceConfiguration", "M365FolderTemplateVersion" TO ${setupRole}`);
-  await client.query(`GRANT INSERT ON "M365TenantCapabilityVerification", "M365IntegrationVerificationEvidence" TO ${setupRole}`);
+  await client.query(`GRANT INSERT ON "M365TenantCapabilityVerification", "M365IntegrationVerificationEvidence", "M365ArchiveLibrary" TO ${setupRole}`);
   await client.query(`GRANT SELECT ON "M365AdministrationEvent" TO ${setupRole}`);
   await client.query(`GRANT INSERT ("setupDraftId", "setupRequestHash", "setupRequestId", "setupRevisionAfter") ON "M365AdministrationEvent" TO ${setupRole}`);
 }

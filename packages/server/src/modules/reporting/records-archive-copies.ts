@@ -7,7 +7,7 @@ import { db } from '../../platform/db.js';
 import type { StaffSessionActor } from '../../platform/staff-session.js';
 import { lockStaffSession, requireStaffSession } from '../../platform/staff-session-lock.js';
 import { UiError } from '../../platform/ui-errors.js';
-import { verifiedArchiveResource } from '../microsoft365/public.js';
+import { currentArchiveLibrary, verifiedArchiveResource } from '../microsoft365/public.js';
 import { localArchiveCopyStatus } from '../governance/public.js';
 import { archiveReviewSelect, hasVerifiedArchiveReview } from './records-archive.js';
 
@@ -102,7 +102,7 @@ async function lockArchiveFirm(tx: Prisma.TransactionClient, firmId: string) {
 async function requireActivation(tx: Prisma.TransactionClient, firmId: string, target: Destination, id?: string) {
   const activation = await verifiedArchiveResource(tx, firmId, target, id);
   if (!activation) throw new UiError(409, 'archive.copy-resource-unverified',
-    'Verify and activate the exact secondary archive library, then register a new target revision.');
+    'The archive library needs a check that passed in the last 24 hours. An administrator starts it on the page "Second SharePoint archive".');
   return activation;
 }
 
@@ -176,6 +176,7 @@ export async function archiveCopyDestinations(actor: StaffSessionActor) {
     await lockArchiveFirm(tx, firmId);
     await requireStaffSession(tx, actor);
     if (!(await isFirmAdmin(tx, actor))) throw new UiError(403, 'scope.denied', 'Current firm-wide Administrator access is required.');
+    const entered = await currentArchiveLibrary(tx, firmId);
     const activated = await tx.m365SecondaryArchiveResource.findMany({ where: { firmId }, orderBy: [{ activatedAt: 'desc' }, { id: 'desc' }], take: 100 });
     const place = (row: { tenantId: string; siteId: string; driveId: string; root: string }) => JSON.stringify([row.tenantId.toLowerCase(), row.siteId, row.driveId, row.root]);
     const resources = new Map<string, { id: string; displayUrl: string; tenantId: string; siteId: string; driveId: string; rootFolderId: string; activatedAt: string; blocker: string | null }>();
@@ -188,11 +189,9 @@ export async function archiveCopyDestinations(actor: StaffSessionActor) {
         await requireActivation(tx, firmId, { tenantId, siteId, driveId, libraryRootItemId: rootFolderId, staffGroupId: '' });
       } catch (error) {
         if (!(error instanceof UiError) || error.getStatus() !== 409) throw error;
-        const draft = await tx.m365SetupDraft.findFirst({ where: { firmId, id: row.draftId }, select: { state: true } });
         blocker = (error.getResponse() as { code: string }).code === 'archive.copy-target-working-library' ? 'This library is used for daily work now.'
-          // One setup record serves the installation. Once the daily library is active, a second one cannot be checked again.
-          : draft?.state === 'ACTIVE' ? 'The library for the daily work is active, and AuditSphere cannot check a second one beside it yet.'
-            : 'The last check of this library is older than a day or no longer fits. Verify and activate it again.';
+          : entered?.id === row.draftId ? 'Its newest check did not pass, is older than a day, or the connection to Microsoft changed. Check the library again.'
+            : 'It is not the archive library that is entered now.';
       }
       resources.set(key, { id, displayUrl, tenantId, siteId, driveId, rootFolderId, activatedAt: row.activatedAt.toISOString(), blocker });
     }

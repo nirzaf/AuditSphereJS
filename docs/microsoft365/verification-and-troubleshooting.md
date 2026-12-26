@@ -164,8 +164,16 @@ If a verification plan becomes unavailable, keep the original operation as histo
 ### Pages for file storage and the second archive
 
 2026-12-26, verified locally only. Administration has **File storage** and **Second SharePoint archive**. The second page lists activated libraries and says why one cannot be
-chosen. A check counts for one day. One setup record serves the installation: once the library for the daily work is active, a second library cannot be checked,
-so no new destination or file list is possible. No permission changed. Neither page was used with a live tenant.
+chosen. No permission changed. Neither page was used with a live tenant.
+
+### Check of the archive library
+
+2026-12-26, verified locally with a [simulated provider](../evidence/C17/archive-library-2026-12-26.md) only. The archive library has its own record and its own check, beside an active daily library.
+A check counts for 24 hours with the present connection and consent. The newest check decides: a refused, interrupted or older check stops new destinations, new file lists and
+the comparison list of an earlier request. Repeat the check to continue; destinations stay valid as long as the location is the same. Another location needs its own check, and each client needs its destination again.
+
+The page names the reason of a refusal. Usual causes: the application has no access to the archive site, an ID belongs to another site or library, or the unrelated site
+(`M365_SELECTED_SITE_NEGATIVE_CONTROL_URL`) is missing, is on another SharePoint address, or can be opened by the application. A library for daily work is always refused.
 
 ### Client binding for secondary archive destinations
 
@@ -174,6 +182,8 @@ After applying `202612210007_client_archive_target`, include the client's UUID a
 Older firm-wide destinations have no proven client. Their operation history remains available, but a firm administrator must review the destination and register a new client-specific revision before another local copy request. Do not infer ownership from a previous copy or rewrite a retained revision. The [local verification](../evidence/C17/archive-client-target-2026-12-21.md) does not establish a verified SharePoint namespace or permission to upload.
 
 ### Secondary archive activation evidence
+
+This describes the route `resources/activate-archive`, which no screen uses since 2026-12-26. Use the page above.
 
 For `resources/activate-archive`, review the exact draft revision and its verified connection. The submitted capability ID must be the newest selected-site observation for this firm and tenant. A pending, failed, future or more than 24 hours old check cannot authorize activation. Confirm that the consent attempt and consent record match the draft, connection, tenant, administrator identity and consent time. The selected site, drive and root each need a successful Graph boundary read from the same observation time and runtime identity. A newer mismatched observation supersedes an earlier pass.
 
