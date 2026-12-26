@@ -145,11 +145,13 @@ assert.match(
 );
 
 const image = section("image");
-assert.match(image, /run: scripts\/ci-background\.sh start image bun --bun run build:linux\r?\n[\s\S]*?run: bun --bun run verify:task -- T035 --ci-background\r?\n/);
+// Two server compiles at once exceed the memory of the hosted runner, so T035 starts the image build after its own compile.
+assert.match(image, /run: bun --bun run verify:task -- T035 --ci-background\r?\n/);
+assert.doesNotMatch(image, /build:linux/);
 assert.doesNotMatch(image, /run: bun --bun run build:server/);
 const recipe = readFileSync("scripts/verify-task.ts", "utf8");
 assert.match(recipe, /T035: \['build:server', 'pdf-renderer', 'document-version', 'pdf-seccomp', 'build:linux', 'pdf-render-runtime'\]/);
-assert.match(recipe, /step === 'pdf-renderer'\) waitForBuild\('browser', 600\);/);
+assert.match(recipe, /background && step === 'pdf-renderer'\) \{[\s\S]*?'start', 'image', 'bun', '--bun', 'run', 'build:linux'\][\s\S]*?process\.exit\(started\.status \|\| 1\);\s+waitForBuild\('browser', 600\);/);
 assert.match(recipe, /step === 'build:linux'\) \{\s+waitForBuild\('image', 900\);/);
 assert.match(
   image,

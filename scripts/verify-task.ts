@@ -120,7 +120,12 @@ function waitForBuild(name: 'browser' | 'image', seconds: number) {
   if (result.status !== 0) process.exit(result.status || 1);
 }
 for (const step of tasks[id]) {
-  if (background && step === 'pdf-renderer') waitForBuild('browser', 600);
+  if (background && step === 'pdf-renderer') {
+    // One server compile needs about 8 GB. The image build compiles again, so it starts only after the host has finished.
+    const started = spawnSync('scripts/ci-background.sh', ['start', 'image', 'bun', '--bun', 'run', 'build:linux'], { stdio: 'inherit' });
+    if (started.status !== 0) process.exit(started.status || 1);
+    waitForBuild('browser', 600);
+  }
   if (background && step === 'build:linux') {
     waitForBuild('image', 900);
     continue;
